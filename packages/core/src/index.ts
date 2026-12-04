@@ -6,7 +6,7 @@
  * fingerprint (resolved interactive/identified ancestor + unique CSS selector
  * + stable fallbacks + best-effort React component name + ancestor context).
  *
- * Runs in any browser. No React, no build step, no DOM library — just the DOM.
+ * Runs in any browser. No React, no build step, no DOM library  -  just the DOM.
  */
 
 export {

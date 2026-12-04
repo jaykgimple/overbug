@@ -1,11 +1,11 @@
 /**
- * @pinscribe/core — `resolve`
+ * @pinscribe/core  -  `resolve`
  *
  * Turn a raw tap / DOM node into the *meaningful* element on the page.
  *
  * When a user taps a bare text node or a decorative `<span>` sitting inside a
  * button or link, the browser reports that exact child. Fixing a bug from the
- * inner label is useless — you want the button, its id/class/href, and its
+ * inner label is useless  -  you want the button, its id/class/href, and its
  * handler. `resolveTarget` climbs the tree and stops at the first node that is
  * either *interactive* (a control, link, role, tabbable element) or *identified*
  * (carries an id / class / test-id), so a button's label resolves to the button.

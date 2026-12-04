@@ -15,7 +15,7 @@ human **or an AI agent** can triage without re-deriving where the bug lives.
 ## Why Pinscribe
 
 Most "report a bug" widgets capture a screenshot and text. That answers *what*
-is broken but not *where* — someone still has to find the element. Pinscribe
+is broken but not *where*  -  someone still has to find the element. Pinscribe
 answers *where*, exactly, in grep-able form:
 
 - **Resolves** a tap up to the nearest interactive *or* identified ancestor (so
@@ -23,9 +23,9 @@ answers *where*, exactly, in grep-able form:
 - **Fingerprints** the element: tag, id, class, role, `aria-label`, title, text,
   `data-testid`, href, input type, name, plus a **unique CSS selector** with
   stable fallbacks.
-- **Names the React component** (dev builds) via the fiber tree — best-effort,
+- **Names the React component** (dev builds) via the fiber tree  -  best-effort,
   so a report reads "the `SaveButton` component", not "some `<button>`".
-- **Never writes to the DOM, never calls the network** — it's pure capture.
+- **Never writes to the DOM, never calls the network**  -  it's pure capture.
 
 ![Element fingerprint](assets/capture.png)
 
@@ -85,12 +85,12 @@ The `ElementFingerprint` shape:
 
 ### API
 
-- `fingerprint(el, opts?)` / `describe(el)` — resolve + fingerprint an element.
-- `resolveTarget(el, opts?)` — climb to the nearest interactive/identified node.
-- `isInteractive(el)`, `hasIdentity(el)`, `isSkippable(el)` — predicates.
-- `cssPath(el)` — unique CSS selector; `cssPathFallbacks(el)` — stable alternates.
-- `reactComponentName(el)` — best-effort owning React component name.
-- `elementLabel(fp)` — short human/agent-readable summary.
+- `fingerprint(el, opts?)` / `describe(el)`  -  resolve + fingerprint an element.
+- `resolveTarget(el, opts?)`  -  climb to the nearest interactive/identified node.
+- `isInteractive(el)`, `hasIdentity(el)`, `isSkippable(el)`  -  predicates.
+- `cssPath(el)`  -  unique CSS selector; `cssPathFallbacks(el)`  -  stable alternates.
+- `reactComponentName(el)`  -  best-effort owning React component name.
+- `elementLabel(fp)`  -  short human/agent-readable summary.
 
 ## Honest caveats (read these)
 
@@ -101,15 +101,21 @@ The `ElementFingerprint` shape:
   (CSS Modules, styled-components) are never relied on; `id` and `data-testid`
   anchors win.
 - **The lib reads the DOM, not your data.** It captures metadata (tag, class,
-  text, attribute) — never a full DOM dump, never cookies/localStorage, never
+  text, attribute)  -  never a full DOM dump, never cookies/localStorage, never
   the network.
 
 ## Security
 
 `@pinscribe/core` has **zero runtime dependencies** (dev-only test/build tooling).
 Every read is wrapped defensively, CSS values are escaped before selector
-construction, and there is no `eval`, `innerHTML`, or network surface. Each
-commit passes `npm audit`, typecheck, and a dedicated security review.
+construction, and there is no `eval`, `innerHTML`, `querySelector`, or network
+surface. Each commit passes `npm audit`, typecheck, and a dedicated security
+review.
+
+> **Trust boundary (read this if you render results):** every field on
+> `ElementFingerprint` is attacker-influenceable DOM data. Treat it as untrusted
+> plain data  -  HTML-escape before rendering and use `textContent` /
+> `createTextNode`, never interpolate into `innerHTML`.
 
 ## Development
 

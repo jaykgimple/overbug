@@ -1,5 +1,5 @@
 /**
- * @pinscribe/core — `component`
+ * @pinscribe/core  -  `component`
  *
  * Best-effort React owning-component name. Walks the React internal fiber tree
  * (the `__reactFiber$*` key attached to each host DOM node) upward past host
@@ -49,7 +49,7 @@ function fiberTypeName(fiber: FiberLike | null | undefined, depth: number): stri
   if (!fiber || depth > 16) return null
   const t = fiber.type
   if (typeof t === 'string') {
-    // host element ('div', 'button') — keep climbing to the owning component
+    // host element ('div', 'button')  -  keep climbing to the owning component
     return fiberTypeName(fiber.return, depth + 1)
   }
   if (t && typeof t === 'object') {

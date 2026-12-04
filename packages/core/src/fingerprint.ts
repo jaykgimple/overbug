@@ -1,10 +1,10 @@
 /**
- * @pinscribe/core — `fingerprint`
+ * @pinscribe/core  -  `fingerprint`
  *
  * The unified element fingerprint: one structured object that describes *exactly
  * which element the user meant*, so a human triager or an AI agent can act on it
  * without re-deriving location. This is the payload that makes a bug report
- * fixable — not just "something is broken" but "this button, here, described in
+ * fixable  -  not just "something is broken" but "this button, here, described in
  * a stable, greppable way."
  */
 
@@ -18,6 +18,11 @@ export interface ContextNode {
   className: string | null
 }
 
+/** SECURITY: every string field below is attacker-influenceable DOM data (tag,
+ *  id, class, text, aria-label, title, href, component name). Treat all of it
+ *  as untrusted plain data: HTML-escape before rendering and use
+ *  textContent/createTextNode  -  NEVER interpolate into innerHTML. The library
+ *  itself never writes to the DOM, so the XSS trust boundary is the consumer's. */
 export interface ElementFingerprint {
   /** Lowercase tag name, e.g. "button". */
   tag: string

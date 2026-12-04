@@ -1,5 +1,5 @@
 /**
- * @pinscribe/core — `selector`
+ * @pinscribe/core  -  `selector`
  *
  * Stable, unique CSS-selector generation. Produces a selector path that points
  * back at the resolved element, preferring identifiers that survive refactors
@@ -63,6 +63,10 @@ function pathParts(el: Element): string[] {
     }
     const testId = STABLE_ATTRS.map((a) => node!.getAttribute(a)).find((v) => v)
     if (testId) {
+      // Accepted-risk note (security review): the attribute VALUE is escaped with
+      // the generic identifier escaper inside a quoted string. It remains valid +
+      // cannot break out (`escapeCss` escapes `"`), and this string is only ever
+      // REPORTED, never executed (no querySelector). Non-exploitable.
       parts.unshift(`${tag}[${STABLE_ATTRS[STABLE_ATTRS.map((a) => node!.getAttribute(a)).indexOf(testId)]}="${escapeCss(testId)}"]`)
     } else {
       const cls = firstClass(node)
