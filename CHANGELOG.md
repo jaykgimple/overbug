@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes to Overbug. Versioning follows SemVer (once npm publishing
-is enabled, this is generated automatically; until then it is hand-maintained).
+All notable changes to Overbug, hand-maintained (SemVer). Overbug is not published
+to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 
 ## 0.1.1 (unreleased)
 
@@ -12,8 +12,8 @@ is enabled, this is generated automatically; until then it is hand-maintained).
   (tainted canvas, render failure, or disabled) instead of a bare null (`G10`).
 - **Added:** optional shared-secret auth (`OVERBUG_TOKEN`) + per-IP rate
   limiting (`OVERBUG_RATE_LIMIT`) on `@overbug/server` (`G6`).
-- **Docs:** honest install section (repository is not yet on npm; IIFE bundle is
-  the official path), a "Stable selectors" guide (`data-testid`), and server auth
+- **Docs:** install section points to the IIFE bundle (jsDelivr/self-host) as the
+  only distribution, a "Stable selectors" guide (`data-testid`), and server auth
   usage (`G2`/`G3`/`G8`).
 
 ## 0.1.0 (2026-12-04)

@@ -41,17 +41,16 @@ A floating pill appears. Clicking it arms element selection.
 
 ## Install
 
-Overbug is **not yet on the npm registry**. One working install path today:
+Overbug ships as one pre-built IIFE bundle (exposes the global `Overbug`). Add
+it two ways:
 
-- **Script tag (zero dependencies):** load the pre-built IIFE bundle from
-  jsDelivr (above), or vendor `packages/widget/dist/index.global.js` into your
-  own `public/` and reference it with a relative path. This is the path the
-  Bookbrary integration uses.
+- **Script tag (zero dependencies):** load it from jsDelivr (above), or
+- **Self-host:** vendor `packages/widget/dist/index.global.js` (or the tracked
+  `cdn/overbug.global.js`) into your `public/` and reference it relatively.
 
-The scoped npm packages (`@overbug/core`, `@overbug/widget`, etc.) ship once an
-npm account is enabled - that blocker is tracked in [`docs/GAPS.md`](docs/GAPS.md#distribution-blocks-real-adoption).
-They are installable as a workspace/pnpm dependency today, not as standalone
-`npm install @overbug/*` packages.
+This is the path the Bookbrary integration uses. The monorepo's scoped packages
+(`@overbug/core`, `@overbug/widget`, ...) are internal to the repo; external
+adoption goes through the bundle. See [`docs/GAPS.md`](docs/GAPS.md).
 
 ## Packages
 
@@ -95,7 +94,7 @@ export function App() {
 ### Self-host (server)
 
 ```bash
-npx overbug-server 8080 ./reports.jsonl
+node packages/server/dist/cli.js 8080 ./reports.jsonl
 ```
 
 POST reports to it; browse them at `http://localhost:8080`. Set `OVERBUG_TOKEN`

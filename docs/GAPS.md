@@ -1,47 +1,40 @@
-# Overbug — known gaps (documentation + implementation)
+# Overbug - known gaps (documentation + implementation)
 
 Curated live inventory of gaps, triaged. Each entry: what is wrong, why it
 matters, and the fix. Kept up to date as the maintenance loop closes items.
 
 ## Status (updated for the 0.1.1 fixes)
 
-Closed: **G2** (IIFE published via GitHub Release + jsDelivr URL), **G3**
+Closed: **G2** (IIFE served from jsDelivr via a tracked `cdn/` bundle), **G3**
 (README install is honest), **G4** (annotate wired into the QC flow), **G6**
 (server auth + rate limit), **G8** (`data-testid` guidance added), **G10**
 (`screenshotNote` explains a null screenshot).
 
-Open: **G1** (npm publish - blocked on the account wall), **G5** (selector
-heuristic - guidance shipped, the skip-utility-noise heuristic is not), **G7**
-(per-package API reference), **G9** (release automation - CHANGELOG added,
-semantic-release still pending npm).
+Not planned (Jay's decision, 2026-12-05): **G1** (npm publish - we are not
+doing npm; external distribution is the IIFE bundle only), **G9**
+(semantic-release - npm-centric, dropped; CHANGELOG.md is hand-maintained).
+
+Open: **G5** (selector heuristic - guidance shipped, the skip-utility-noise
+heuristic is not), **G7** (per-package API reference).
 
 ## Distribution (blocks real adoption)
 
-### G1. `workspace:*` deps make packages non-installable externally
-- **What:** `@overbug/widget` and `@overbug/react` depend on siblings via
-  `workspace:*`, which only resolves inside the monorepo. An external org running
-  `npm install @overbug/core` (or `git+...#subdirectory=packages/...`) fails to
-  resolve the sibling packages.
-- **Why it matters:** the README's "Install" section promises `npm install
-  @overbug/core`, but it does not work today. Only the pre-built IIFE bundle is
-  externally usable.
-- **Fix:** publish all six packages to npmjs (blocked on an npm account, see
-  below), or rework deps to published version ranges. Until then, document the
-  IIFE script-tag path as the official install.
+### G1. Scoped packages are not published (npm is out of scope)
+- **Status:** NOT PLANNED (Jay's decision, 2026-12-05: we are not doing npm).
+- **What:** sibling deps use `workspace:*`, which only resolves inside the
+  monorepo, so `@overbug/core` etc. are not standalone-installable.
+- **Distribution is the IIFE bundle only:** jsDelivr (tracked `cdn/`) or
+  self-host. External consumers use the bundle, not the scoped packages.
 
 ### G2. The IIFE bundle is not published anywhere
-- **What:** `@overbug/widget`'s `dist/index.global.js` has no CDN, npm, or
-  GitHub Releases endpoint. README uses a `cdn.example` placeholder.
-- **Why it matters:** an adopter must vendor the file by hand (as the Bookbrary
-  integration did), which is neither documented nor ergonomic.
-- **Fix:** publish to npm + jsDelivr/unpkg, or attach the built bundle to GitHub
-  Releases for a stable URL.
+- **Status:** CLOSED. Bundle committed to a tracked `cdn/` path and released at
+  `v0.1.0`; served by jsDelivr:
+  `https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.1.0/cdn/overbug.global.js`
+  (verified HTTP 200). Also attached to the GitHub Release.
 
 ### G3. Docs claim `npm install @overbug/core` while it is unpublished
-- **What:** README "Install" shows `npm install @overbug/core` + `pnpm add
-  @overbug/core` with no caveat.
-- **Fix:** either publish (G1) or replace the section with the git/IIFE path and
-  a clear "not yet on npm" note.
+- **Status:** CLOSED. README "Install" now states Overbug is not on npm and
+  points to the IIFE script-tag (jsDelivr/vendor) path only.
 
 ## Implementation
 
@@ -87,10 +80,8 @@ semantic-release still pending npm).
 - **Fix:** a short "Getting stable selectors" section in the README.
 
 ### G9. No release process / changelog / semantic-release
-- **What:** package versions sit at `0.1.0` with no automated release pipeline or
-  changelog.
-- **Fix:** add semantic-release (or release-please) once G1's publish path is
-  unblocked.
+- **Status:** NOT PLANNED (no npm). CHANGELOG.md is hand-maintained; releases are
+  git tags + jsDelivr `@<tag>` pins. No semantic-release (it is npm-centric).
 
 ### G10. Screenshot null-on-taint has no triager-facing hint
 - **What:** `screenshotNode` returns `null` on cross-origin/tainted canvas (and
@@ -99,9 +90,9 @@ semantic-release still pending npm).
 - **Fix:** add a `screenshotError`/`screenshotNote` field explaining *why* it is
   null.
 
-## Blocked root cause
+## Distribution decision
 
-- **npm publishing (G1–G3) is blocked on an npm account.** Account creation sits
-  behind Cloudflare (403 / "Just a moment") plus email verification and mandatory
-  2FA, all human-only by design. A one-time "Automation" token from a human
-  unblocks G1–G3 and enables npm installs.
+- **No npm (Jay's decision, 2026-12-05).** Overbug is not published to any
+  registry. External distribution is the IIFE bundle only: jsDelivr (tracked
+  `cdn/`) or self-hosted vendor. Keep `cdn/overbug.global.js` in sync with the
+  widget build and bump the tag on each release.
