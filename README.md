@@ -27,7 +27,7 @@ is broken but not *where*. Overbug answers *where*, exactly, in grep-able form:
 ## The library is one script tag
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.1.0/packages/widget/dist/index.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.1.0/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://you.example/api/report',
