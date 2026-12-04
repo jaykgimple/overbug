@@ -32,14 +32,16 @@ jobs:
         # @esbuild/<platform> deps), but pnpm 12 still gates it otherwise.
         run: pnpm install --frozen-lockfile --config.dangerouslyAllowAllBuilds=true
 
+      # Build first: sibling packages' dist/*.d.ts + dist/*.js are what other
+      # packages resolve during typecheck/test (dist/ is gitignored).
+      - name: Build
+        run: pnpm build
+
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Test
         run: pnpm test
-
-      - name: Build
-        run: pnpm build
 
       - name: Audit
         run: pnpm audit --audit-level=high
