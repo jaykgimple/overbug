@@ -1,5 +1,5 @@
 /**
- * @pinscribe/core  -  `fingerprint`
+ * @overbug/core  -  `fingerprint`
  *
  * The unified element fingerprint: one structured object that describes *exactly
  * which element the user meant*, so a human triager or an AI agent can act on it

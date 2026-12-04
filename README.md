@@ -1,21 +1,21 @@
-# Pinscribe
+# Overbug
 
-**Pin it. Scribe it. Ship it.**
+**Catch the bug where it lives.**
 
 Turn a single tap into a complete, stable, AI-triage-ready element fingerprint.
 
-Pinscribe is a free, open-source (MIT), framework-agnostic library for in-app
+Overbug is a free, open-source (MIT), framework-agnostic library for in-app
 bug reporting and QA capture. You embed it in your site; a tester taps any
-element; Pinscribe resolves the tap to the *meaningful* element (a button's
+element; Overbug resolves the tap to the *meaningful* element (a button's
 label resolves to the button), fingerprints it, and emits structured JSON that a
 human **or an AI agent** can triage without re-deriving where the bug lives.
 
-![Pinscribe hero](assets/hero.png)
+![Overbug hero](assets/hero.png)
 
-## Why Pinscribe
+## Why Overbug
 
 Most "report a bug" widgets capture a screenshot and text. That answers *what*
-is broken but not *where*  -  someone still has to find the element. Pinscribe
+is broken but not *where*  -  someone still has to find the element. Overbug
 answers *where*, exactly, in grep-able form:
 
 - **Resolves** a tap up to the nearest interactive *or* identified ancestor (so
@@ -33,28 +33,28 @@ answers *where*, exactly, in grep-able form:
 
 | Package | What it does | Status |
 | --- | --- | --- |
-| `@pinscribe/core` | Element capture: resolve + fingerprint + selector + component name | ✅ shipped here |
-| `@pinscribe/capture` | Screenshot + console-log + browser context | 🔜 next |
-| `@pinscribe/annotate` | Canvas pen/arrow/box/text annotation | 🔜 |
-| `@pinscribe/widget` | Framework-agnostic floating pill (simple ↔ QC mode) | 🔜 |
-| `@pinscribe/react` | Thin React/Next adapter | 🔜 |
-| `@pinscribe/server` | Optional self-host receiver + admin console | 🔜 |
+| `@overbug/core` | Element capture: resolve + fingerprint + selector + component name | ✅ shipped here |
+| `@overbug/capture` | Screenshot + console-log + browser context | 🔜 next |
+| `@overbug/annotate` | Canvas pen/arrow/box/text annotation | 🔜 |
+| `@overbug/widget` | Framework-agnostic floating pill (simple ↔ QC mode) | 🔜 |
+| `@overbug/react` | Thin React/Next adapter | 🔜 |
+| `@overbug/server` | Optional self-host receiver + admin console | 🔜 |
 
 ## Install
 
 ```bash
-npm install @pinscribe/core
+npm install @overbug/core
 # or
-pnpm add @pinscribe/core
+pnpm add @overbug/core
 ```
 
 ## Quick start
 
-`@pinscribe/core` is zero-dependency and framework-agnostic. It reads the DOM
+`@overbug/core` is zero-dependency and framework-agnostic. It reads the DOM
 and returns data:
 
 ```ts
-import { fingerprint, elementLabel } from '@pinscribe/core'
+import { fingerprint, elementLabel } from '@overbug/core'
 
 document.addEventListener('click', (event) => {
   const el = event.target as Element
@@ -106,7 +106,7 @@ The `ElementFingerprint` shape:
 
 ## Security
 
-`@pinscribe/core` has **zero runtime dependencies** (dev-only test/build tooling).
+`@overbug/core` has **zero runtime dependencies** (dev-only test/build tooling).
 Every read is wrapped defensively, CSS values are escaped before selector
 construction, and there is no `eval`, `innerHTML`, `querySelector`, or network
 surface. Each commit passes `npm audit`, typecheck, and a dedicated security

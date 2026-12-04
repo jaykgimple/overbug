@@ -1,5 +1,5 @@
 {
-  "name": "@pinscribe/core",
+  "name": "@overbug/core",
   "version": "0.1.0",
   "description": "Zero-dependency, framework-agnostic DOM element fingerprinting. Turn a tap into a stable, AI-triage-ready element signature.",
   "license": "MIT",

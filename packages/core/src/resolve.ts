@@ -1,5 +1,5 @@
 /**
- * @pinscribe/core  -  `resolve`
+ * @overbug/core  -  `resolve`
  *
  * Turn a raw tap / DOM node into the *meaningful* element on the page.
  *

@@ -1,8 +1,8 @@
 /**
- * @pinscribe/core
+ * @overbug/core
  *
  * Zero-dependency, framework-agnostic element capture. The crown jewel of
- * Pinscribe: turn a single tap into a complete, stable, AI-triage-ready element
+ * Overbug: turn a single tap into a complete, stable, AI-triage-ready element
  * fingerprint (resolved interactive/identified ancestor + unique CSS selector
  * + stable fallbacks + best-effort React component name + ancestor context).
  *

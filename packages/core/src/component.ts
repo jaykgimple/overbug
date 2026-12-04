@@ -1,5 +1,5 @@
 /**
- * @pinscribe/core  -  `component`
+ * @overbug/core  -  `component`
  *
  * Best-effort React owning-component name. Walks the React internal fiber tree
  * (the `__reactFiber$*` key attached to each host DOM node) upward past host

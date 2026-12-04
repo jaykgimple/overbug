@@ -1,5 +1,5 @@
 /**
- * @pinscribe/core  -  `selector`
+ * @overbug/core  -  `selector`
  *
  * Stable, unique CSS-selector generation. Produces a selector path that points
  * back at the resolved element, preferring identifiers that survive refactors

@@ -1,8 +1,8 @@
 {
-  "name": "pinscribe",
+  "name": "overbug",
   "version": "0.0.0",
   "private": true,
-  "description": "Pin it. Scribe it. Ship it. Turn a single tap into a complete, AI-triage-ready element fingerprint.",
+  "description": "Catch the bug where it lives. Catch a bug right where it lives: turn a single tap into a complete, AI-triage-ready element fingerprint.",
   "license": "MIT",
   "scripts": {
     "build": "turbo run build",
