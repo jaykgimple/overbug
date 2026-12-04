@@ -67,6 +67,15 @@ heuristic is not), **G7** (per-package API reference).
 - **Fix:** add an optional shared-secret/bearer auth (both for posting and admin
   viewing) and a simple in-memory rate limit; document CORS tightening.
 
+### G11. Annotate overlay uses the element screenshot, too small to annotate
+- **Status:** OPEN (found in the Bookbrary external-org test, 2026-12-05).
+- **What:** the QC annotate step draws over `payload.screenshot`, which is the
+  ELEMENT's bounding box (`screenshotNode`). A nav link or logo renders as
+  ~127x28 px, far too small for meaningful annotation.
+- **Fix:** capture the viewport (or a padded region around the element) for the
+  annotation layer, and keep the tight element screenshot only for the report
+  fingerprint.
+
 ## Documentation
 
 ### G7. No per-package API reference
