@@ -1,0 +1,31 @@
+name: Dependabot auto-merge
+
+on:
+  pull_request: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    runs-on: ubuntu-latest
+    if: github.actor == 'dependabot[bot]'
+    steps:
+      - uses: dependabot/fetch-metadata@v2
+        id: meta
+
+      - name: Approve patch/minor updates
+        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr review --approve "${{ github.event.pull_request.html_url }}"
+
+      - name: Auto-merge patch/minor updates
+        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge --auto --squash "${{ github.event.pull_request.html_url }}"
+
+      # Major updates are deliberately NOT auto-merged: they stay open as
+      # "proposed" and are triaged (policy, not a human gate).

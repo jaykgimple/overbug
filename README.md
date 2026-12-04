@@ -2,133 +2,132 @@
 
 **Catch the bug where it lives.**
 
-Turn a single tap into a complete, stable, AI-triage-ready element fingerprint.
-
-Overbug is a free, open-source (MIT), framework-agnostic library for in-app
-bug reporting and QA capture. You embed it in your site; a tester taps any
-element; Overbug resolves the tap to the *meaningful* element (a button's
-label resolves to the button), fingerprints it, and emits structured JSON that a
-human **or an AI agent** can triage without re-deriving where the bug lives.
+Turn a single tap into a complete, stable, AI-triage-ready bug report. Overbug is
+a free, MIT-licensed, framework-agnostic capture toolkit for in-app bug reporting
+and QA. You embed it in your site; a tester taps any element; Overbug resolves the
+tap to the *meaningful* element, fingerprints it, captures context, and emits
+structured JSON that a human **or an AI agent** can triage without re-deriving
+where the bug lives.
 
 ![Overbug hero](assets/hero.png)
 
 ## Why Overbug
 
 Most "report a bug" widgets capture a screenshot and text. That answers *what*
-is broken but not *where*  -  someone still has to find the element. Overbug
-answers *where*, exactly, in grep-able form:
+is broken but not *where*. Overbug answers *where*, exactly, in grep-able form:
 
-- **Resolves** a tap up to the nearest interactive *or* identified ancestor (so
-  a mobile tap on the text inside a button reports the button, its `id`/`href`).
-- **Fingerprints** the element: tag, id, class, role, `aria-label`, title, text,
-  `data-testid`, href, input type, name, plus a **unique CSS selector** with
-  stable fallbacks.
-- **Names the React component** (dev builds) via the fiber tree  -  best-effort,
-  so a report reads "the `SaveButton` component", not "some `<button>`".
-- **Never writes to the DOM, never calls the network**  -  it's pure capture.
+- **Resolves** a tap up to the nearest interactive *or* identified ancestor.
+- **Fingerprints** the element + a unique CSS selector with stable fallbacks.
+- **Names the React component** (dev builds) via the fiber tree, best-effort.
+- **Captures context**: screenshot, console, network timing, page info, DOM snapshot.
+- **Lets the user annotate** (pen/arrow/box) before submitting.
 
 ![Element fingerprint](assets/capture.png)
 
-## Packages (monorepo)
+## The library is one script tag
 
-| Package | What it does | Status |
-| --- | --- | --- |
-| `@overbug/core` | Element capture: resolve + fingerprint + selector + component name | ✅ shipped here |
-| `@overbug/capture` | Screenshot + console-log + browser context | 🔜 next |
-| `@overbug/annotate` | Canvas pen/arrow/box/text annotation | 🔜 |
-| `@overbug/widget` | Framework-agnostic floating pill (simple ↔ QC mode) | 🔜 |
-| `@overbug/react` | Thin React/Next adapter | 🔜 |
-| `@overbug/server` | Optional self-host receiver + admin console | 🔜 |
-
-## Install
-
-```bash
-npm install @overbug/core
-# or
-pnpm add @overbug/core
+```html
+<script src="https://cdn.example/overbug.global.js"></script>
+<script>
+  Overbug.init({
+    endpoint: 'https://you.example/api/report',
+    identity: { userId: '42', email: 'tester@example.com', qc: true },
+    mode: 'qc',
+  })
+</script>
 ```
+
+A floating pill appears. Clicking it arms element selection.
+
+## Packages
+
+| Package | What it does |
+| --- | --- |
+| `@overbug/core` | Element capture: resolve + fingerprint + selector + React name |
+| `@overbug/capture` | Screenshot, console taps, network timing, page context, snapshot |
+| `@overbug/annotate` | Canvas annotation (serializable strokes) |
+| `@overbug/widget` | The floating pill (composes the above) |
+| `@overbug/react` | `useOverbug` hook + `<Overbug>` component |
+| `@overbug/server` | Zero-dep self-host receiver + JSON-lines store + admin view |
 
 ## Quick start
 
-`@overbug/core` is zero-dependency and framework-agnostic. It reads the DOM
-and returns data:
+### Widget (script tag)
 
-```ts
-import { fingerprint, elementLabel } from '@overbug/core'
+Load `@overbug/widget` as an IIFE (`dist/index.global.js`, ~20 KB, zero deps) and
+call `Overbug.init`. Two modes:
 
-document.addEventListener('click', (event) => {
-  const el = event.target as Element
-  const fp = fingerprint(el)          // resolves the tap + fingerprints it
+- `mode: 'simple'` — capture the page and submit immediately.
+- `mode: 'qc'` — select an element, annotate, then submit (default).
 
-  console.log(elementLabel(fp))       // SaveButton#save "Save changes"
-  console.log(fp.selector)            // button#save
-  console.log(fp.component)           // "SaveButton" (dev builds)
+### React
 
-  // send fp to your endpoint for a human OR an AI agent to triage
-})
-```
+```tsx
+import { Overbug } from '@overbug/react'
 
-The `ElementFingerprint` shape:
-
-```ts
-{
-  tag: 'button', id: 'save', className: 'btn primary', role: null,
-  ariaLabel: 'Save changes', title: null, text: 'Save changes',
-  testId: null, href: null, inputType: 'submit', name: null,
-  selector: 'button#save',
-  selectorFallbacks: ['#save', 'button', '...'],
-  component: 'SaveButton',
-  context: [{ tag: 'form', id: null, className: 'auth' }, ...],
-  resolved: true,        // true when the tap climbed to an ancestor
+export function App() {
+  return (
+    <>
+      <Overbug
+        endpoint="/api/report"
+        identity={{ userId: user.id, email: user.email, qc: true }}
+      />
+      {/* your app */}
+    </>
+  )
 }
 ```
 
-### API
+### Self-host (server)
 
-- `fingerprint(el, opts?)` / `describe(el)`  -  resolve + fingerprint an element.
-- `resolveTarget(el, opts?)`  -  climb to the nearest interactive/identified node.
-- `isInteractive(el)`, `hasIdentity(el)`, `isSkippable(el)`  -  predicates.
-- `cssPath(el)`  -  unique CSS selector; `cssPathFallbacks(el)`  -  stable alternates.
-- `reactComponentName(el)`  -  best-effort owning React component name.
-- `elementLabel(fp)`  -  short human/agent-readable summary.
+```bash
+npx overbug-server 8080 ./reports.jsonl
+```
 
-## Honest caveats (read these)
+POST reports to it; browse them at `http://localhost:8080`.
 
-- **React component names are dev-only.** They come from the undocumented
-  `__reactFiber$` internal, which is minified in production and may be removed by
-  a future React version. Treat it as optional enrichment, never correctness.
-- **Selectors favour stability over fidelity.** Dynamic/`.hashed` class names
-  (CSS Modules, styled-components) are never relied on; `id` and `data-testid`
-  anchors win.
-- **The lib reads the DOM, not your data.** It captures metadata (tag, class,
-  text, attribute)  -  never a full DOM dump, never cookies/localStorage, never
-  the network.
+### The report payload
+
+```ts
+{
+  version: '0.1.0',
+  meta: { userId, email, role, qc },
+  page: { url, referrer, userAgent, viewport, lang, timezone, timestamp },
+  fingerprint: { tag, id, className, role, ariaLabel, text, selector, selectorFallbacks, component, context, resolved },
+  screenshot: '<data-url> | null',   // null if canvas tainted (cross-origin)
+  network: [], console: [], errors: [],
+  snapshot: '<redacted HTML>',
+  annotations: []
+}
+```
 
 ## Security
 
-`@overbug/core` has **zero runtime dependencies** (dev-only test/build tooling).
-Every read is wrapped defensively, CSS values are escaped before selector
-construction, and there is no `eval`, `innerHTML`, `querySelector`, or network
-surface. Each commit passes `npm audit`, typecheck, and a dedicated security
-review.
+Read `SECURITY.md` for the full trust model. Key points:
 
-> **Trust boundary (read this if you render results):** every field on
-> `ElementFingerprint` is attacker-influenceable DOM data. Treat it as untrusted
-> plain data  -  HTML-escape before rendering and use `textContent` /
-> `createTextNode`, never interpolate into `innerHTML`.
+- **Zero runtime dependencies** across all packages (`@overbug/server` is Node
+  stdlib only).
+- The library is **read-only**; the only network surface is the widget's submit
+  to an embedder-configured endpoint.
+- **Everything captured is untrusted.** Treat snapshot/console/url as plain text,
+  never `innerHTML`.
+- `page.url` and `referrer` are **token-redacted** before capture.
+- Every commit passes typecheck + tests + build + `pnpm audit` (0 vulns).
 
-The widget's DOM `snapshot` is **redacted** (scripts, `javascript:` URLs, inline
-handlers removed) but is **not** a strict sanitizer  -  never `innerHTML` it into a
-privileged context. `page.url` and `referrer` are token-redacted before they're
-captured so session tokens don't leak into reports.
+## Maintenance
+
+CI (typecheck + test + build + audit) is the merge gate, not a human reviewer.
+Dependabot auto-merges patch/minor and holds majors as "proposed". See
+`CONTRIBUTING.md` for the full contract.
 
 ## Development
 
 ```bash
-pnpm install
-pnpm test         # vitest suite
-pnpm typecheck    # tsc --noEmit (strict)
-pnpm build        # turborepo build (dual ESM/CJS + d.ts)
+pnpm install --config.dangerouslyAllowAllBuilds=true
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm audit
 ```
 
 ## License

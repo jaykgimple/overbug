@@ -1,0 +1,45 @@
+# Overbug
+
+Overbug is a free, MIT-licensed, framework-agnostic, zero-runtime-dependency
+toolkit for in-app bug reporting and QA element capture. It turns a single tap
+into a complete, AI-triage-ready bug report (element fingerprint + context +
+optional screenshot/annotation), then hands it to a human or an AI agent.
+
+## Project
+- Monorepo: pnpm 12 workspace + Turborepo, TypeScript strict, Vitest + happy-dom,
+  tsup (ESM + CJS + d.ts, plus an IIFE global for the widget).
+- Zero runtime dependencies in every package; build/test tooling is dev-only.
+  `@overbug/server` uses Node stdlib exclusively.
+- Autonomous maintenance: CI (typecheck + test + build + audit) is the merge
+  gate; Dependabot auto-merges patch/minor, holds majors as "proposed".
+
+## Packages
+- packages/core — element capture: resolveTarget, fingerprint, cssPath,
+  cssPathFallbacks, reactComponentName (via __reactFiber$), elementLabel.
+- packages/capture — screenshotNode/screenshotPage (SVG foreignObject),
+  captureConsole, captureNetwork, pageInfo, redactUrl, domSnapshot.
+- packages/annotate — createAnnotator (pen/arrow/box/ellipse/text),
+  newStroke/serializeStrokes/deserializeStrokes/strokeBounds, renderStroke.
+- packages/widget — init() floating pill (Shadow DOM), resolveConfig,
+  assembleReport, submitReport; IIFE bundle exposes global `Overbug`.
+- packages/react — useOverbug hook, <Overbug> component.
+- packages/server — createReportHandler (CORS + POST/GET), createServer, JsonStore,
+  overbug-server CLI.
+
+## Key concepts
+- fingerprint(): resolve a tap to a meaningful element, return stable selector +
+  stable fallbacks + best-effort React component name (dev-only) + ancestor context.
+- Everything captured is untrusted: escape before render, never innerHTML. The
+  DOM snapshot is redacted (scripts/javascript: URLs/inline handlers removed) but
+  is not a strict sanitizer.
+- page.url / referrer are token-redacted at capture.
+
+## Repo layout
+- Root: package.json (workspace scripts), pnpm-workspace.yaml, turbo.json, tsconfig.base.json.
+- .github/workflows/ci.yml, automerge.yml; .github/dependabot.yml.
+- Docs: README.md, SECURITY.md, CONTRIBUTING.md, llms.txt.
+- images: assets/hero.png, assets/capture.png.
+
+## Commands
+- pnpm install --config.dangerouslyAllowAllBuilds=true
+- pnpm typecheck / pnpm test / pnpm build / pnpm audit
