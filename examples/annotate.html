@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Overbug annotate</title></head>
+  <body>
+    <h1>Annotate test</h1>
+    <button id="cta" data-testid="buy-btn" aria-label="Buy now">Buy now</button>
+    <a href="#x">a link</a>
+    <script src="../packages/widget/dist/index.global.js"></script>
+    <script>
+      Overbug.init({ endpoint: 'http://localhost:8787', mode: 'qc', identity: { qc: true } })
+    </script>
+  </body>
+</html>
