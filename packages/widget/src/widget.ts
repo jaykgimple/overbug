@@ -98,7 +98,7 @@ export function init(config: WidgetConfig): OverbugInstance {
     }
     try {
       await submitReport(payload, cfg)
-      toast('Thanks — report sent')
+      toast('Thanks  -  report sent')
     } catch {
       toast('Could not send report')
     }

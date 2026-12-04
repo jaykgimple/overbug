@@ -1,6 +1,11 @@
-/** Serialized DOM snapshot (HTML) of an element or the whole page. Useful for AI
- *  triage. Optional stripping of scripts and inline `on*` handlers keeps the
- *  snapshot safe to re-render or to hand to an agent. */
+/** Redacted DOM snapshot (HTML) of an element or the whole page, for AI triage.
+ *
+ *  SECURITY POSTURE (be precise): this REDACTS live content - it removes
+ *  `<script>` (including inside `<template>`), `javascript:`/`vbscript:`/
+ *  `data:text/html` URLs on link/embed attributes, and inline `on*` handlers -
+ *  so the snapshot is far safer to hand to an agent or render into a sandboxed
+ *  context. It is NOT a strict DOM sanitizer: DO NOT trust it into a privileged
+ *  `innerHTML` context. Always treat the output as untrusted text. */
 
 export interface SnapshotOptions {
   maxLength?: number
@@ -9,20 +14,43 @@ export interface SnapshotOptions {
 }
 
 const ON_ATTR = /^on/i
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'data', 'poster'])
+const DANGEROUS_SCHEME = /^\s*(javascript|vbscript|data\s*:\s*text\/html)/i
+
+/** Depth-first element collection that also descends into `<template>.content`,
+ *  which `querySelectorAll` alone does not traverse. */
+function descendants(root: ParentNode): Element[] {
+  const out: Element[] = []
+  const walk = (node: ParentNode) => {
+    for (const child of Array.from(node.children)) {
+      out.push(child)
+      walk(child)
+      if (child.tagName.toLowerCase() === 'template') {
+        const tpl = child as HTMLTemplateElement
+        if (tpl.content) walk(tpl.content)
+      }
+    }
+  }
+  walk(root)
+  return out
+}
 
 export function domSnapshot(node?: Element, opts: SnapshotOptions = {}): string {
   const src = node ?? document.body ?? document.documentElement
   const clone = src.cloneNode(true) as Element
+  const all = [clone, ...descendants(clone)]
 
-  if (opts.stripScripts) {
-    for (const s of Array.from(clone.querySelectorAll('script'))) s.remove()
-  }
-
-  if (opts.stripEventHandlers) {
-    const all: Element[] = [clone, ...Array.from(clone.querySelectorAll('*'))]
-    for (const el of all) {
-      for (const a of Array.from(el.attributes)) {
-        if (ON_ATTR.test(a.name)) el.removeAttribute(a.name)
+  for (const el of all) {
+    if (opts.stripScripts && el.tagName.toLowerCase() === 'script') {
+      el.remove()
+      continue
+    }
+    for (const a of Array.from(el.attributes)) {
+      const name = a.name.toLowerCase()
+      if (opts.stripEventHandlers && ON_ATTR.test(name)) {
+        el.removeAttribute(a.name)
+      } else if (opts.stripScripts && URL_ATTRS.has(name) && DANGEROUS_SCHEME.test(a.value)) {
+        el.removeAttribute(a.name)
       }
     }
   }

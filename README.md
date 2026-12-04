@@ -117,6 +117,11 @@ review.
 > plain data  -  HTML-escape before rendering and use `textContent` /
 > `createTextNode`, never interpolate into `innerHTML`.
 
+The widget's DOM `snapshot` is **redacted** (scripts, `javascript:` URLs, inline
+handlers removed) but is **not** a strict sanitizer  -  never `innerHTML` it into a
+privileged context. `page.url` and `referrer` are token-redacted before they're
+captured so session tokens don't leak into reports.
+
 ## Development
 
 ```bash

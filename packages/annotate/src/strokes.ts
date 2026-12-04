@@ -1,5 +1,8 @@
 import type { Point, Stroke, Tool } from './types'
 
+const TOOLS: Tool[] = ['pen', 'arrow', 'box', 'ellipse', 'text']
+const MAX_POINTS = 10000
+
 let counter = 0
 
 export function newStroke(
@@ -25,27 +28,42 @@ export function serializeStrokes(strokes: Stroke[]): string {
   })))
 }
 
-/** Parse a serialized stroke list; silently drops malformed entries. */
+function validPoint(p: unknown): p is Point {
+  return (
+    !!p &&
+    typeof (p as Point).x === 'number' &&
+    Number.isFinite((p as Point).x) &&
+    typeof (p as Point).y === 'number' &&
+    Number.isFinite((p as Point).y)
+  )
+}
+
+/** Parse a serialized stroke list; strictly validates types and silently drops
+ *  malformed entries (unknown tool, non-finite points, wrong shapes). Bounds the
+ *  point count so crafted input can't drive a rendering DoS on replay. */
 export function deserializeStrokes(json: string): Stroke[] {
   try {
     const arr = JSON.parse(json) as unknown[]
     if (!Array.isArray(arr)) return []
     const out: Stroke[] = []
     for (const raw of arr) {
-      const s = raw as Partial<Stroke>
-      if (
-        s && typeof s.tool === 'string' && Array.isArray(s.points) &&
-        typeof s.color === 'string' && typeof s.size === 'number'
-      ) {
-        out.push({
-          id: String(s.id ?? crypto?.randomUUID?.() ?? Math.random()),
-          tool: s.tool as Tool,
-          color: s.color,
-          size: s.size,
-          points: s.points as Point[],
-          text: s.text,
-        })
-      }
+      const s = raw as Partial<Stroke> | null
+      if (!s || !TOOLS.includes(s.tool as Tool) || !Array.isArray(s.points)) continue
+      const points = (s.points as unknown[]).filter(validPoint).slice(0, MAX_POINTS)
+      const id =
+        typeof s.id === 'string' && s.id
+          ? s.id
+          : typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : String(Math.random())
+      out.push({
+        id,
+        tool: s.tool as Tool,
+        color: typeof s.color === 'string' ? s.color : '#e11d48',
+        size: typeof s.size === 'number' && Number.isFinite(s.size) ? s.size : 3,
+        points,
+        text: typeof s.text === 'string' ? s.text : undefined,
+      })
     }
     return out
   } catch {

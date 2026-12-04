@@ -22,6 +22,11 @@ describe('resolveConfig', () => {
   it('throws without a transport', () => {
     expect(() => resolveConfig({})).toThrow(/endpoint.*onReport/)
   })
+
+  it('falls back to the default color on a non-color value (CSS breakout guard)', () => {
+    expect(resolveConfig({ endpoint: '/x', color: 'red; position:absolute' }).color).toBe('#e11d48')
+    expect(resolveConfig({ endpoint: '/x', color: '#123456' }).color).toBe('#123456')
+  })
 })
 
 describe('assembleReport', () => {

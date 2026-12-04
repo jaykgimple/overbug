@@ -49,6 +49,9 @@ export interface CaptureSet {
   annotations: Stroke[]
 }
 
+/** UNTRUSTED: every field is captured DOM/navigation data. The receiver MUST
+ *  treat snapshot, console args, network URLs and page.* as plain text and
+ *  never render them as HTML. page.url / referrer are token-redacted at capture. */
 export interface ReportPayload extends CaptureSet {
   version: string
   meta: Identity

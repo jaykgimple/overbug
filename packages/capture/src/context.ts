@@ -34,10 +34,34 @@ export function timezone(): string {
   }
 }
 
+const SENSITIVE_KEY = /token|auth|session|secret|api_?key|pass(word)?|signature|nonce/i
+
+/** Redact sensitive query/hash values from a URL so session tokens never leak
+ *  into a bug report. Best-effort; returns the original on parse failure. */
+export function redactUrl(raw: string): string {
+  try {
+    const u = new URL(raw)
+    let changed = false
+    for (const key of Array.from(u.searchParams.keys())) {
+      if (SENSITIVE_KEY.test(key)) {
+        u.searchParams.set(key, '[REDACTED]')
+        changed = true
+      }
+    }
+    if (u.hash && SENSITIVE_KEY.test(u.hash)) {
+      u.hash = ''
+      changed = true
+    }
+    return changed ? u.toString() : raw
+  } catch {
+    return raw
+  }
+}
+
 export function pageInfo(): PageInfo {
   return {
-    url: window.location.href,
-    referrer: document.referrer,
+    url: redactUrl(window.location.href),
+    referrer: document.referrer ? redactUrl(document.referrer) : '',
     userAgent: navigator.userAgent,
     viewport: viewport(),
     lang: document.documentElement.lang || navigator.language,

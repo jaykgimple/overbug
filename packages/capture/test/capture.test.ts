@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   pageInfo,
   timezone,
+  redactUrl,
   captureConsole,
   captureNetwork,
   domSnapshot,
@@ -91,6 +92,38 @@ describe('domSnapshot', () => {
     document.body.innerHTML = '<div id="r">' + 'x'.repeat(1000) + '</div>'
     const snap = domSnapshot(document.body.firstElementChild as Element, { maxLength: 50 })
     expect(snap.length).toBeLessThanOrEqual(50)
+  })
+
+  it('strips javascript: URLs on link/embed attributes', () => {
+    document.body.innerHTML =
+      '<div id="r"><a href="javascript:alert(1)">x</a><img src="data:text/html,<script>y</script>">' +
+      '<svg><a xlink:href="javascript:z()">z</a></svg></div>'
+    const snap = domSnapshot(document.body.firstElementChild as Element, { stripScripts: true })
+    expect(snap).not.toContain('javascript:')
+    expect(snap).not.toContain('data:text/html')
+  })
+
+  it('strips scripts nested inside a template', () => {
+    document.body.innerHTML = '<div id="r"><template><script>hidden()</script><p>safe</p></template></div>'
+    const snap = domSnapshot(document.body.firstElementChild as Element, { stripScripts: true })
+    expect(snap).not.toContain('<script')
+    expect(snap).toContain('safe')
+  })
+})
+
+describe('redactUrl', () => {
+  it('redacts sensitive query params and keeps safe ones', () => {
+    const out = redactUrl('https://app.example.com/page?token=abc&id=7&access_token=xyz')
+    expect(out).toContain('REDACTED') // brackets get URL-encoded, the marker survives
+    expect(out).toContain('id=7')
+    expect(out).not.toContain('abc')
+    expect(out).not.toContain('xyz')
+  })
+
+  it('returns the original on parse failure / unchanged url', () => {
+    const safe = 'https://app.example.com/path?q=hello'
+    expect(redactUrl(safe)).toBe(safe)
+    expect(redactUrl('')).toBe('')
   })
 })
 

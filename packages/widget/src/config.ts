@@ -28,6 +28,15 @@ const DEFAULTS: ResolvedConfig = {
   annotate: true,
 }
 
+const COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\))$/
+
+/** Only accept real CSS color literals; anything else (e.g. a string containing
+ *  `;` or `}`) would break out of the interpolated CSS declaration. */
+function sanitizeColor(input: string, fallback: string): string {
+  const v = input.trim()
+  return COLOR_RE.test(v) ? v : fallback
+}
+
 /** Merge user config over defaults and validate the one required transport. */
 export function resolveConfig(raw: WidgetConfig): ResolvedConfig {
   const cfg: ResolvedConfig = { ...DEFAULTS, ...raw, identity: raw.identity ?? {} }
@@ -35,5 +44,6 @@ export function resolveConfig(raw: WidgetConfig): ResolvedConfig {
     throw new Error('[overbug] provide `endpoint` (POST URL) or `onReport` (in-page handler)')
   }
   if (!cfg.label || !cfg.label.trim()) cfg.label = DEFAULTS.label
+  cfg.color = sanitizeColor(cfg.color, DEFAULTS.color)
   return cfg
 }

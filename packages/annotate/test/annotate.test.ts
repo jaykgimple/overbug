@@ -42,6 +42,21 @@ describe('stroke model', () => {
     expect(deserializeStrokes('not json')).toEqual([])
     expect(deserializeStrokes('[{"tool":123}]')).toEqual([])
   })
+
+  it('rejects unknown tools and non-finite points', () => {
+    expect(deserializeStrokes('[{"tool":"bomb","color":"#000","size":1,"points":[]}]')).toEqual([])
+    const out = deserializeStrokes(
+      '[{"tool":"pen","color":"#000","size":1,"points":[{"x":0,"y":0},{"x":"NaN","y":null},{"x":null,"y":5}]}]',
+    )
+    // only the numeric point survives
+    expect(out[0]?.points).toEqual([{ x: 0, y: 0 }])
+  })
+
+  it('caps the point count', () => {
+    const pts = Array.from({ length: 20000 }, (_, i) => ({ x: i, y: 0 }))
+    const out = deserializeStrokes(JSON.stringify([{ tool: 'pen', color: '#000', size: 1, points: pts }]))
+    expect(out[0]?.points.length).toBe(10000)
+  })
 })
 
 describe('strokeBounds', () => {
