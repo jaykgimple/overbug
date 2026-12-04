@@ -3,6 +3,18 @@
 Curated live inventory of gaps, triaged. Each entry: what is wrong, why it
 matters, and the fix. Kept up to date as the maintenance loop closes items.
 
+## Status (updated for the 0.1.1 fixes)
+
+Closed: **G2** (IIFE published via GitHub Release + jsDelivr URL), **G3**
+(README install is honest), **G4** (annotate wired into the QC flow), **G6**
+(server auth + rate limit), **G8** (`data-testid` guidance added), **G10**
+(`screenshotNote` explains a null screenshot).
+
+Open: **G1** (npm publish - blocked on the account wall), **G5** (selector
+heuristic - guidance shipped, the skip-utility-noise heuristic is not), **G7**
+(per-package API reference), **G9** (release automation - CHANGELOG added,
+semantic-release still pending npm).
+
 ## Distribution (blocks real adoption)
 
 ### G1. `workspace:*` deps make packages non-installable externally

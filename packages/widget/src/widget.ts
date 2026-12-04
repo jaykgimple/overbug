@@ -2,6 +2,8 @@ import type { WidgetConfig, ReportPayload } from './types'
 import { resolveConfig, type ResolvedConfig } from './config'
 import { assembleReport, submitReport, type CollectedRuntime } from './report'
 import { captureConsole, captureNetwork } from '@overbug/capture'
+import { createAnnotator } from '@overbug/annotate'
+import type { Stroke, Tool } from '@overbug/annotate'
 
 export interface OverbugInstance {
   destroy: () => void
@@ -83,6 +85,86 @@ export function init(config: WidgetConfig): OverbugInstance {
     void submit(el)
   }
 
+  /** Show the screenshot + canvas and let the user annotate before submitting.
+   *  Resolves to { submitted, strokes } when the user submits or cancels. */
+  const openAnnotator = (screenshot: string): Promise<{ submitted: boolean; strokes: Stroke[] }> =>
+    new Promise((resolve) => {
+      const Z = '2147483001'
+
+      const toolbarBtn = (text: string, onClick: () => void): HTMLButtonElement => {
+        const b = document.createElement('button')
+        b.textContent = text
+        b.style.cssText =
+          'font-family:system-ui;font-size:13px;padding:6px 11px;border-radius:6px;' +
+          'border:1px solid #ccc;background:#fff;cursor:pointer;'
+        b.addEventListener('click', onClick)
+        return b
+      }
+
+      const overlay = document.createElement('div')
+      overlay.style.cssText =
+        `position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:${Z};` +
+        'display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;'
+
+      const stage = document.createElement('div')
+      stage.style.cssText =
+        'position:relative;display:inline-block;background:#fff;box-shadow:0 8px 40px rgba(0,0,0,.4);border-radius:4px;overflow:hidden;'
+
+      const img = new Image()
+      img.style.cssText = 'display:block;'
+
+      const canvas = document.createElement('canvas')
+      canvas.style.cssText = 'position:absolute;inset:0;touch-action:none;'
+      stage.append(img, canvas)
+
+      let annotator: ReturnType<typeof createAnnotator> | null = null
+
+      img.onload = () => {
+        const maxW = Math.min(900, (window.innerWidth || 1024) - 48)
+        const maxH = Math.min(640, (window.innerHeight || 768) - 180)
+        const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight)
+        const w = Math.max(1, Math.round(img.naturalWidth * scale))
+        const h = Math.max(1, Math.round(img.naturalHeight * scale))
+        img.style.width = `${w}px`
+        img.style.height = `${h}px`
+        canvas.style.width = `${w}px`
+        canvas.style.height = `${h}px`
+        annotator = createAnnotator(canvas, {
+          requestText: () => window.prompt?.('Annotation label') || '',
+        })
+      }
+      img.src = screenshot
+
+      const bar = document.createElement('div')
+      bar.style.cssText = 'display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;'
+      bar.append(
+        toolbarBtn('Pen', () => annotator?.setTool('pen' as Tool)),
+        toolbarBtn('Arrow', () => annotator?.setTool('arrow' as Tool)),
+        toolbarBtn('Box', () => annotator?.setTool('box' as Tool)),
+        toolbarBtn('Text', () => annotator?.setTool('text' as Tool)),
+        toolbarBtn('Undo', () => annotator?.undo()),
+        toolbarBtn('Clear', () => annotator?.clear()),
+      )
+
+      const actions = document.createElement('div')
+      actions.style.cssText = 'display:flex;gap:10px;margin-top:10px;'
+      const submitBtn = toolbarBtn('Submit report', () => {
+        overlay.remove()
+        resolve({ submitted: true, strokes: annotator?.strokes() ?? [] })
+      })
+      submitBtn.style.background = cfg.color
+      submitBtn.style.color = '#fff'
+      submitBtn.style.borderColor = cfg.color
+      const cancelBtn = toolbarBtn('Cancel', () => {
+        overlay.remove()
+        resolve({ submitted: false, strokes: [] })
+      })
+      actions.append(submitBtn, cancelBtn)
+
+      overlay.append(bar, stage, actions)
+      document.body.appendChild(overlay)
+    })
+
   async function submit(el: Element | null): Promise<void> {
     let payload: ReportPayload
     try {
@@ -96,9 +178,19 @@ export function init(config: WidgetConfig): OverbugInstance {
     } catch {
       return
     }
+
+    if (cfg.annotate && payload.screenshot) {
+      const { submitted, strokes } = await openAnnotator(payload.screenshot)
+      if (!submitted) {
+        toast('Report cancelled')
+        return
+      }
+      payload.annotations = strokes
+    }
+
     try {
       await submitReport(payload, cfg)
-      toast('Thanks  -  report sent')
+      toast('Report sent')
     } catch {
       toast('Could not send report')
     }

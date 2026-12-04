@@ -67,3 +67,54 @@ describe('Overbug server', () => {
     expect(list[0]!.id).toBeTruthy()
   })
 })
+
+describe('auth', () => {
+  let srv: Server
+  let base: string
+
+  beforeAll(async () => {
+    srv = nodeCreateServer(
+      createReportHandler(new JsonStore(join(dir, 'auth.jsonl')), { token: 'sekrit' }),
+    )
+    srv.listen(0)
+    await once(srv, 'listening')
+    base = `http://localhost:${(srv.address() as { port: number }).port}`
+  })
+  afterAll(() => srv.close())
+
+  it('rejects POST without the token (401)', async () => {
+    const res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    expect(res.status).toBe(401)
+  })
+
+  it('accepts POST with the Bearer token', async () => {
+    const res = await fetch(base, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer sekrit' },
+      body: '{"a":1}',
+    })
+    expect(res.status).toBe(201)
+  })
+})
+
+describe('rate limiting', () => {
+  let srv: Server
+  let base: string
+
+  beforeAll(async () => {
+    srv = nodeCreateServer(
+      createReportHandler(new JsonStore(join(dir, 'rate.jsonl')), { rateLimitPerMinute: 1 }),
+    )
+    srv.listen(0)
+    await once(srv, 'listening')
+    base = `http://localhost:${(srv.address() as { port: number }).port}`
+  })
+  afterAll(() => srv.close())
+
+  it('allows the first POST then rate-limits the second (429)', async () => {
+    const first = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    expect(first.status).toBe(201)
+    const second = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    expect(second.status).toBe(429)
+  })
+})

@@ -32,8 +32,15 @@ export async function assembleReport(input: BuildInput): Promise<ReportPayload> 
   const fp = el ? fingerprint(el) : null
 
   let screenshot: string | null = null
+  let screenshotNote: string | null = null
   if (cfg.enableScreenshot) {
     screenshot = el ? await screenshotNode(el) : await screenshotPage()
+    if (screenshot === null) {
+      screenshotNote =
+        'screenshot unavailable: tainted canvas (cross-origin images/fonts or canvas content) or render failure'
+    }
+  } else {
+    screenshotNote = 'screenshot disabled'
   }
 
   const payload: ReportPayload = {
@@ -42,6 +49,7 @@ export async function assembleReport(input: BuildInput): Promise<ReportPayload> 
     page,
     fingerprint: fp,
     screenshot: cfg.enableScreenshot ? screenshot : null,
+    screenshotNote,
     network: cfg.enableNetwork ? runtime.network : [],
     console: cfg.enableConsole ? runtime.console : [],
     errors: cfg.enableConsole ? runtime.errors : [],

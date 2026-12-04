@@ -42,6 +42,8 @@ export interface CaptureSet {
   page: PageInfo
   fingerprint: ElementFingerprint | null
   screenshot: string | null
+  /** Why `screenshot` is null (tainted canvas, render failure, or disabled); null when a screenshot is present. */
+  screenshotNote: string | null
   network: NetworkEntry[]
   console: ConsoleEntry[]
   errors: ConsoleEntry[]

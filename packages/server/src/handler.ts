@@ -4,6 +4,11 @@ import type { StoredReport, Store } from './types'
 export interface HandlerOptions {
   /** CORS origin to allow. Defaults to '*' (any). Restrict for production. */
   cors?: string
+  /** Optional shared secret. When set, POST and GET require it (Bearer or
+   *  `x-overbug-token` header). No auth by default. */
+  token?: string
+  /** Max POSTs per minute per IP. 0 / omitted = unlimited. */
+  rateLimitPerMinute?: number
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' } as const
@@ -40,14 +45,38 @@ function adminHtml(reports: StoredReport[]): string {
 </head><body><h1>Overbug reports</h1><p>${reports.length} report(s)</p>${rows}</body></html>`
 }
 
+function clientIp(req: import('node:http').IncomingMessage): string {
+  const fwd = req.headers['x-forwarded-for']
+  if (typeof fwd === 'string') return fwd.split(',')[0]!.trim()
+  return req.socket?.remoteAddress ?? 'unknown'
+}
+
 /** Framework-agnostic Node request handler (workable with plain http, Express,
  *  Fastify, or any adapter). POST accepts a report; GET renders the admin view. */
 export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
   const cors = opts.cors ?? '*'
+  const token = opts.token || null
+  const limit = opts.rateLimitPerMinute ?? 0
+  const hits = new Map<string, number[]>()
+
+  const authorized = (req: import('node:http').IncomingMessage): boolean =>
+    !token ||
+    req.headers['authorization'] === `Bearer ${token}` ||
+    req.headers['x-overbug-token'] === token
+
+  const overLimit = (ip: string): boolean => {
+    if (!limit) return false
+    const now = Date.now()
+    const arr = (hits.get(ip) ?? []).filter((t) => now - t < 60_000)
+    arr.push(now)
+    hits.set(ip, arr)
+    return arr.length > limit
+  }
+
   return async (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => {
     res.setHeader('Access-Control-Allow-Origin', cors)
     res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Overbug-Token')
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204)
@@ -55,7 +84,18 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
       return
     }
 
+    if (!authorized(req)) {
+      res.writeHead(401, JSON_HEADERS)
+      res.end(JSON.stringify({ error: 'unauthorized' }))
+      return
+    }
+
     if (req.method === 'POST') {
+      if (overLimit(clientIp(req))) {
+        res.writeHead(429, JSON_HEADERS)
+        res.end(JSON.stringify({ error: 'too many requests' }))
+        return
+      }
       let body: string
       try {
         body = await readBody(req)

@@ -27,7 +27,7 @@ is broken but not *where*. Overbug answers *where*, exactly, in grep-able form:
 ## The library is one script tag
 
 ```html
-<script src="https://cdn.example/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.1.0/packages/widget/dist/index.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://you.example/api/report',
@@ -38,6 +38,20 @@ is broken but not *where*. Overbug answers *where*, exactly, in grep-able form:
 ```
 
 A floating pill appears. Clicking it arms element selection.
+
+## Install
+
+Overbug is **not yet on the npm registry**. One working install path today:
+
+- **Script tag (zero dependencies):** load the pre-built IIFE bundle from
+  jsDelivr (above), or vendor `packages/widget/dist/index.global.js` into your
+  own `public/` and reference it with a relative path. This is the path the
+  Bookbrary integration uses.
+
+The scoped npm packages (`@overbug/core`, `@overbug/widget`, etc.) ship once an
+npm account is enabled - that blocker is tracked in [`docs/GAPS.md`](docs/GAPS.md#distribution-blocks-real-adoption).
+They are installable as a workspace/pnpm dependency today, not as standalone
+`npm install @overbug/*` packages.
 
 ## Packages
 
@@ -84,7 +98,10 @@ export function App() {
 npx overbug-server 8080 ./reports.jsonl
 ```
 
-POST reports to it; browse them at `http://localhost:8080`.
+POST reports to it; browse them at `http://localhost:8080`. Set `OVERBUG_TOKEN`
+to require a shared secret (`Authorization: Bearer <token>` or the
+`x-overbug-token` header) on both POST and the admin view, and
+`OVERBUG_RATE_LIMIT` to cap POSTs per minute per IP.
 
 ### The report payload
 
@@ -100,6 +117,20 @@ POST reports to it; browse them at `http://localhost:8080`.
   annotations: []
 }
 ```
+
+### Stable selectors
+
+Overbug prefers the most stable anchors first: `id` > `data-testid`/`data-test`
+> `name` > `:nth-of-type`. For pinpoint reports, add a `data-testid` (or `id`)
+to the elements you want testers to flag:
+
+```html
+<button data-testid="checkout-pay">Pay now</button>
+```
+
+Without an anchor, Overbug falls back to class-based `:nth-of-type`, which picks
+up utility classes (Tailwind `bg-white`, `max-w-md`, ...) and can drift on the
+next layout change.
 
 ## Security
 
