@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Overbug demo</title>
+    <style>
+      body { font-family: system-ui, sans-serif; padding: 40px; max-width: 480px; }
+      button, a { display: inline-block; margin: 8px 8px 8px 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Overbug demo</h1>
+    <p>Click the pill, then click an element to report it.</p>
+    <button id="cta" class="btn primary" type="submit" aria-label="Buy now">Buy now</button>
+    <a id="link" href="#top">a link</a>
+    <script src="../packages/widget/dist/index.global.js"></script>
+    <script>
+      window.__report = null
+      Overbug.init({
+        onReport: function (payload) { window.__report = payload },
+        enableScreenshot: false,
+      })
+    </script>
+  </body>
+</html>

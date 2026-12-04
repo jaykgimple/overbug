@@ -1,0 +1,71 @@
+import { describe, it, expect } from 'vitest'
+import { resolveConfig } from '../src/config'
+import { assembleReport } from '../src/report'
+import type { ReportPayload } from '../src/types'
+
+describe('resolveConfig', () => {
+  it('applies defaults over an empty config with a transport', () => {
+    const c = resolveConfig({ onReport: () => {} })
+    expect(c.mode).toBe('qc')
+    expect(c.position).toBe('bottom-right')
+    expect(c.color).toBe('#e11d48')
+    expect(c.enableScreenshot).toBe(true)
+  })
+
+  it('overrides defaults', () => {
+    const c = resolveConfig({ endpoint: '/api/reports', mode: 'simple', color: '#0000ff' })
+    expect(c.mode).toBe('simple')
+    expect(c.color).toBe('#0000ff')
+    expect(c.endpoint).toBe('/api/reports')
+  })
+
+  it('throws without a transport', () => {
+    expect(() => resolveConfig({})).toThrow(/endpoint.*onReport/)
+  })
+})
+
+describe('assembleReport', () => {
+  it('assembles a complete payload, screenshots disabled for determinism', async () => {
+    document.body.innerHTML = '<main><button id="cta" aria-label="Pay now">Pay</button></main>'
+    const cfg = resolveConfig({
+      endpoint: 'https://example.test/collect',
+      enableScreenshot: false,
+    })
+    const payload = (await assembleReport({
+      cfg,
+      el: document.querySelector('button'),
+      runtime: { console: [], errors: [], network: [] },
+    })) as ReportPayload
+
+    expect(payload.version).toBe('0.1.0')
+    expect(payload.fingerprint?.tag).toBe('button')
+    expect(payload.fingerprint?.id).toBe('cta')
+    expect(payload.page.url).toBeTypeOf('string')
+    expect(payload.snapshot).toContain('<button')
+    expect(payload.screenshot).toBeNull()
+    expect(Array.isArray(payload.network)).toBe(true)
+  })
+
+  it('returns a null fingerprint in simple (page) mode', async () => {
+    document.body.innerHTML = '<p>page content</p>'
+    const cfg = resolveConfig({ endpoint: 'x', enableScreenshot: false })
+    const payload = (await assembleReport({
+      cfg,
+      el: null,
+      runtime: { console: [], errors: [], network: [] },
+    })) as ReportPayload
+    expect(payload.fingerprint).toBeNull()
+  })
+
+  it('strips scripts and inline handlers from the snapshot', async () => {
+    document.body.innerHTML = '<div><script>bad()</script><button onclick="x()">b</button></div>'
+    const cfg = resolveConfig({ endpoint: 'x', enableScreenshot: false })
+    const payload = (await assembleReport({
+      cfg,
+      el: document.querySelector('button'),
+      runtime: { console: [], errors: [], network: [] },
+    })) as ReportPayload
+    expect(payload.snapshot).not.toContain('<script')
+    expect(payload.snapshot).not.toContain('onclick')
+  })
+})

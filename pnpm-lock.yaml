@@ -219,6 +219,31 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@26.6.11)(happy-dom@21.0.4)(vite@7.3.8(@types/node@26.6.11))
 
+  packages/widget:
+    dependencies:
+      '@overbug/annotate':
+        specifier: workspace:*
+        version: link:../annotate
+      '@overbug/capture':
+        specifier: workspace:*
+        version: link:../capture
+      '@overbug/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
+      tsup:
+        specifier: ^8.5.0
+        version: 8.5.1(postcss@8.5.34)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.6.11)(happy-dom@21.0.4)(vite@7.3.8(@types/node@26.6.11))
+
 packages:
 
   '@esbuild/aix-ppc64@0.28.2':
