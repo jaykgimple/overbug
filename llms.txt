@@ -16,8 +16,9 @@ optional screenshot/annotation), then hands it to a human or an AI agent.
 ## Packages
 - packages/core — element capture: resolveTarget, fingerprint, cssPath,
   cssPathFallbacks, reactComponentName (via __reactFiber$), elementLabel.
-- packages/capture — screenshotNode/screenshotPage (SVG foreignObject),
-  captureConsole, captureNetwork, pageInfo, redactUrl, domSnapshot.
+- packages/capture — screenshotNode/screenshotPage/screenshotViewport
+  (SVG foreignObject), captureConsole, captureNetwork, pageInfo, redactUrl,
+  domSnapshot.
 - packages/annotate — createAnnotator (pen/arrow/box/ellipse/text),
   newStroke/serializeStrokes/deserializeStrokes/strokeBounds, renderStroke.
 - packages/widget — init() floating pill (Shadow DOM), resolveConfig,
@@ -37,7 +38,8 @@ optional screenshot/annotation), then hands it to a human or an AI agent.
 ## Repo layout
 - Root: package.json (workspace scripts), pnpm-workspace.yaml, turbo.json, tsconfig.base.json.
 - .github/workflows/ci.yml, automerge.yml; .github/dependabot.yml.
-- Docs: README.md, SECURITY.md, CONTRIBUTING.md, llms.txt.
+- Docs: README.md, docs/INSTALL.md (setup guide), docs/API.md (API reference),
+  docs/GAPS.md (known gaps), SECURITY.md, CONTRIBUTING.md, llms.txt.
 - images: assets/hero.png, assets/capture.png.
 
 ## Commands

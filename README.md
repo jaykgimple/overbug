@@ -50,7 +50,12 @@ it two ways:
 
 This is the path the Bookbrary integration uses. The monorepo's scoped packages
 (`@overbug/core`, `@overbug/widget`, ...) are internal to the repo; external
-adoption goes through the bundle. See [`docs/GAPS.md`](docs/GAPS.md).
+adoption goes through the bundle.
+
+For the complete setup walkthrough (modes, configuration, the self-host
+receiver, React integration, the report payload, security notes, and
+troubleshooting), see [`docs/INSTALL.md`](docs/INSTALL.md). The per-package API
+reference is in [`docs/API.md`](docs/API.md).
 
 ## Packages
 
