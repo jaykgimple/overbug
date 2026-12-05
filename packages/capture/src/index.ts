@@ -10,4 +10,4 @@ export { pageInfo, timezone, redactUrl, type PageInfo, type Viewport } from './c
 export { captureConsole, type ConsoleCapture, type ConsoleEntry, type ConsoleLevel } from './console'
 export { captureNetwork, type NetworkCapture, type NetworkEntry } from './network'
 export { domSnapshot, type SnapshotOptions } from './snapshot'
-export { screenshotNode, screenshotPage, type ScreenshotOptions } from './screenshot'
+export { screenshotNode, screenshotPage, screenshotViewport, type ScreenshotOptions } from './screenshot'

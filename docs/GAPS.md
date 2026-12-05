@@ -3,19 +3,17 @@
 Curated live inventory of gaps, triaged. Each entry: what is wrong, why it
 matters, and the fix. Kept up to date as the maintenance loop closes items.
 
-## Status (updated for the 0.1.1 fixes)
+## Status (updated for 0.1.1)
 
-Closed: **G2** (IIFE served from jsDelivr via a tracked `cdn/` bundle), **G3**
-(README install is honest), **G4** (annotate wired into the QC flow), **G6**
-(server auth + rate limit), **G8** (`data-testid` guidance added), **G10**
-(`screenshotNote` explains a null screenshot).
-
-Not planned (Jay's decision, 2026-12-05): **G1** (npm publish - we are not
-doing npm; external distribution is the IIFE bundle only), **G9**
+Not planned (Jay's decision, 2026-12-05): **G1** (npm - not doing it), **G9**
 (semantic-release - npm-centric, dropped; CHANGELOG.md is hand-maintained).
+Neither blocks adoption; distribution is the IIFE bundle via jsDelivr/self-host.
 
-Open: **G5** (selector heuristic - guidance shipped, the skip-utility-noise
-heuristic is not), **G7** (per-package API reference).
+All fixable gaps are now closed as of 0.1.1: **G2** (jsDelivr CDN), **G3**
+(honest install docs), **G4** (annotate wired), **G5** (selector skips utility
+classes), **G6** (server auth + rate limit), **G7** (API reference), **G8**
+(data-testid guide), **G10** (screenshotNote), **G11** (viewport annotate
+screenshot).
 
 ## Distribution (blocks real adoption)
 
@@ -49,6 +47,8 @@ heuristic is not), **G7** (per-package API reference).
   when `cfg.annotate` is set, and serialize the strokes into `annotations`.
 
 ### G5. Selector fallback degrades on elements without id/test-id
+- **Status:** CLOSED in 0.1.1 (`stableClass`/`isUtilityClass` skip utility-class
+  noise; the selector now prefers semantic classes).
 - **What:** when a tapped element lacks `id`/`data-testid`/`data-test`, `cssPath`
   falls back to class-based `:nth-of-type`, which picks up utility classes (e.g.
   Tailwind `bg-white`, `max-w-6xl`) that are fragile.
@@ -68,7 +68,8 @@ heuristic is not), **G7** (per-package API reference).
   viewing) and a simple in-memory rate limit; document CORS tightening.
 
 ### G11. Annotate overlay uses the element screenshot, too small to annotate
-- **Status:** OPEN (found in the Bookbrary external-org test, 2026-12-05).
+- **Status:** CLOSED in 0.1.1 (annotate now captures the viewport via
+  `screenshotViewport`).
 - **What:** the QC annotate step draws over `payload.screenshot`, which is the
   ELEMENT's bounding box (`screenshotNode`). A nav link or logo renders as
   ~127x28 px, far too small for meaningful annotation.
@@ -79,6 +80,7 @@ heuristic is not), **G7** (per-package API reference).
 ## Documentation
 
 ### G7. No per-package API reference
+- **Status:** CLOSED in 0.1.1 (`docs/API.md` documents every package's exports).
 - **What:** `.d.ts` types exist, but there is no generated API reference beyond
   the README summary.
 - **Fix:** add TypeDoc (or equivalent) output, or a per-package `docs/`.

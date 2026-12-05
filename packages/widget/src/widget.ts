@@ -1,7 +1,7 @@
 import type { WidgetConfig, ReportPayload } from './types'
 import { resolveConfig, type ResolvedConfig } from './config'
 import { assembleReport, submitReport, type CollectedRuntime } from './report'
-import { captureConsole, captureNetwork } from '@overbug/capture'
+import { captureConsole, captureNetwork, screenshotViewport } from '@overbug/capture'
 import { createAnnotator } from '@overbug/annotate'
 import type { Stroke, Tool } from '@overbug/annotate'
 
@@ -179,13 +179,17 @@ export function init(config: WidgetConfig): OverbugInstance {
       return
     }
 
-    if (cfg.annotate && payload.screenshot) {
-      const { submitted, strokes } = await openAnnotator(payload.screenshot)
-      if (!submitted) {
-        toast('Report cancelled')
-        return
+    if (cfg.annotate) {
+      // Annotate the viewport (context), falling back to the element screenshot.
+      const annotateImg = (await screenshotViewport()) ?? payload.screenshot
+      if (annotateImg) {
+        const { submitted, strokes } = await openAnnotator(annotateImg)
+        if (!submitted) {
+          toast('Report cancelled')
+          return
+        }
+        payload.annotations = strokes
       }
-      payload.annotations = strokes
     }
 
     try {

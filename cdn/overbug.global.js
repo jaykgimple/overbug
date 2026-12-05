@@ -123,8 +123,144 @@ var Overbug = (() => {
     const cls = el.getAttribute("class");
     return cls ? cls.split(/\s+/).filter(Boolean) : [];
   }
-  function firstClass(el) {
-    return classes(el)[0] ?? null;
+  var UTILITY_EXACT = /* @__PURE__ */ new Set([
+    "flex",
+    "grid",
+    "block",
+    "inline",
+    "inline-block",
+    "inline-flex",
+    "hidden",
+    "flow-root",
+    "contents",
+    "list-none",
+    "relative",
+    "absolute",
+    "fixed",
+    "sticky",
+    "group",
+    "peer",
+    "container",
+    "sr-only",
+    "truncate",
+    "overflow-hidden",
+    "overflow-auto",
+    "overflow-scroll",
+    "flex-col",
+    "flex-row",
+    "flex-col-reverse",
+    "flex-row-reverse",
+    "flex-wrap",
+    "flex-nowrap",
+    "flex-1",
+    "flex-none",
+    "shrink-0",
+    "shrink",
+    "grow",
+    "grow-0",
+    "items-start",
+    "items-center",
+    "items-end",
+    "items-baseline",
+    "items-stretch",
+    "justify-start",
+    "justify-center",
+    "justify-between",
+    "justify-end",
+    "justify-around",
+    "text-left",
+    "text-center",
+    "text-right",
+    "text-justify",
+    "w-full",
+    "h-full",
+    "min-h-screen",
+    "cursor-pointer",
+    "pointer-events-none",
+    "whitespace-nowrap",
+    "uppercase",
+    "lowercase",
+    "capitalize"
+  ]);
+  var UTILITY_PREFIXES = [
+    "bg-",
+    "text-",
+    "font-",
+    "tracking-",
+    "leading-",
+    "p-",
+    "px-",
+    "py-",
+    "pt-",
+    "pb-",
+    "pl-",
+    "pr-",
+    "m-",
+    "mx-",
+    "my-",
+    "mt-",
+    "mb-",
+    "ml-",
+    "mr-",
+    "gap-",
+    "space-",
+    "w-",
+    "h-",
+    "min-w-",
+    "max-w-",
+    "min-h-",
+    "max-h-",
+    "top-",
+    "right-",
+    "bottom-",
+    "left-",
+    "inset-",
+    "z-",
+    "border-",
+    "rounded-",
+    "shadow-",
+    "opacity-",
+    "duration-",
+    "transition-",
+    "ease-",
+    "scale-",
+    "rotate-",
+    "translate-",
+    "flex-",
+    "grid-",
+    "col-",
+    "row-",
+    "order-",
+    "basis-",
+    "grow-",
+    "shrink-",
+    "object-",
+    "overflow-",
+    "items-",
+    "justify-",
+    "content-",
+    "self-",
+    "place-",
+    "cursor-",
+    "select-",
+    "pointer-",
+    "ring-",
+    "outline-",
+    "blur-",
+    "backdrop-",
+    "divide-",
+    "fill-",
+    "stroke-",
+    "aspect-",
+    "animate-"
+  ];
+  function isUtilityClass(c) {
+    const base = c.includes(":") ? c.slice(c.lastIndexOf(":") + 1) : c;
+    if (UTILITY_EXACT.has(c) || UTILITY_EXACT.has(base)) return true;
+    return UTILITY_PREFIXES.some((p) => base.startsWith(p));
+  }
+  function stableClass(el) {
+    return classes(el).find((c) => !isUtilityClass(c)) ?? null;
   }
   var STABLE_ATTRS = ["data-testid", "data-test", "data-cy", "name", "aria-label"];
   function nthOfType(el) {
@@ -149,7 +285,7 @@ var Overbug = (() => {
       if (testId) {
         parts.unshift(`${tag}[${STABLE_ATTRS[STABLE_ATTRS.map((a) => node.getAttribute(a)).indexOf(testId)]}="${escapeCss(testId)}"]`);
       } else {
-        const cls = firstClass(node);
+        const cls = stableClass(node);
         parts.unshift(`${tag}${cls ? `.${escapeCss(cls)}` : ""}${nthOfType(node)}`);
       }
       node = node.parentElement;
@@ -494,6 +630,36 @@ var Overbug = (() => {
   }
   function screenshotPage(opts = {}) {
     return screenshotNode(document.documentElement, opts);
+  }
+  function screenshotViewport(opts = {}) {
+    const win = globalThis.window;
+    const vw = Math.floor(win?.innerWidth || 800);
+    const vh = Math.floor(win?.innerHeight || 600);
+    const sx = Math.floor(win?.scrollX || 0);
+    const sy = Math.floor(win?.scrollY || 0);
+    return screenshotPage(opts).then((page) => {
+      if (!page) return null;
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const w = Math.max(1, Math.min(vw, img.naturalWidth - sx));
+            const h = Math.max(1, Math.min(vh, img.naturalHeight - sy));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return resolve(null);
+            ctx.drawImage(img, sx, sy, w, h, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/png"));
+          } catch {
+            resolve(null);
+          }
+        };
+        img.onerror = () => resolve(null);
+        img.src = page;
+      });
+    });
   }
 
   // src/report.ts
@@ -854,13 +1020,16 @@ var Overbug = (() => {
       } catch {
         return;
       }
-      if (cfg.annotate && payload.screenshot) {
-        const { submitted, strokes } = await openAnnotator(payload.screenshot);
-        if (!submitted) {
-          toast("Report cancelled");
-          return;
+      if (cfg.annotate) {
+        const annotateImg = await screenshotViewport() ?? payload.screenshot;
+        if (annotateImg) {
+          const { submitted, strokes } = await openAnnotator(annotateImg);
+          if (!submitted) {
+            toast("Report cancelled");
+            return;
+          }
+          payload.annotations = strokes;
         }
-        payload.annotations = strokes;
       }
       try {
         await submitReport(payload, cfg);

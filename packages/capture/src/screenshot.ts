@@ -96,3 +96,39 @@ export async function screenshotNode(
 export function screenshotPage(opts: ScreenshotOptions = {}): Promise<string | null> {
   return screenshotNode(document.documentElement, opts)
 }
+
+/** Capture just the visible viewport (what the user is currently looking at) as
+ *  a PNG. Renders the full page then crops to the viewport rect. Best-effort:
+ *  returns `null` on taint (cross-origin content). Used by the annotate layer so
+ *  QC gets context around the target, not only the element's tight rect (which
+ *  can be a few dozen px for a nav link or logo). */
+export function screenshotViewport(opts: ScreenshotOptions = {}): Promise<string | null> {
+  const win = (globalThis as unknown as { window?: Window }).window
+  const vw = Math.floor(win?.innerWidth || 800)
+  const vh = Math.floor(win?.innerHeight || 600)
+  const sx = Math.floor(win?.scrollX || 0)
+  const sy = Math.floor(win?.scrollY || 0)
+  return screenshotPage(opts).then((page) => {
+    if (!page) return null
+    return new Promise<string | null>((resolve) => {
+      const img = new Image()
+      img.onload = () => {
+        try {
+          const w = Math.max(1, Math.min(vw, img.naturalWidth - sx))
+          const h = Math.max(1, Math.min(vh, img.naturalHeight - sy))
+          const canvas = document.createElement('canvas')
+          canvas.width = w
+          canvas.height = h
+          const ctx = canvas.getContext('2d')
+          if (!ctx) return resolve(null)
+          ctx.drawImage(img, sx, sy, w, h, 0, 0, w, h)
+          resolve(canvas.toDataURL('image/png'))
+        } catch {
+          resolve(null)
+        }
+      }
+      img.onerror = () => resolve(null)
+      img.src = page
+    })
+  })
+}

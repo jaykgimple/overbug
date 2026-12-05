@@ -38,6 +38,46 @@ export function firstClass(el: Element): string | null {
   return classes(el)[0] ?? null
 }
 
+/** Tailwind/Bootstrap-style utility tokens and bare layout classes. These are
+ *  presentation-only and drift on every refactor, so a selector prefers a
+ *  semantic class for stability and skips pure-utility noise (see G5). */
+const UTILITY_EXACT = new Set([
+  'flex', 'grid', 'block', 'inline', 'inline-block', 'inline-flex', 'hidden',
+  'flow-root', 'contents', 'list-none', 'relative', 'absolute', 'fixed', 'sticky',
+  'group', 'peer', 'container', 'sr-only', 'truncate', 'overflow-hidden',
+  'overflow-auto', 'overflow-scroll',
+  'flex-col', 'flex-row', 'flex-col-reverse', 'flex-row-reverse', 'flex-wrap',
+  'flex-nowrap', 'flex-1', 'flex-none', 'shrink-0', 'shrink', 'grow', 'grow-0',
+  'items-start', 'items-center', 'items-end', 'items-baseline', 'items-stretch',
+  'justify-start', 'justify-center', 'justify-between', 'justify-end', 'justify-around',
+  'text-left', 'text-center', 'text-right', 'text-justify',
+  'w-full', 'h-full', 'min-h-screen', 'cursor-pointer', 'pointer-events-none',
+  'whitespace-nowrap', 'uppercase', 'lowercase', 'capitalize',
+])
+
+const UTILITY_PREFIXES = [
+  'bg-', 'text-', 'font-', 'tracking-', 'leading-', 'p-', 'px-', 'py-', 'pt-', 'pb-', 'pl-', 'pr-',
+  'm-', 'mx-', 'my-', 'mt-', 'mb-', 'ml-', 'mr-', 'gap-', 'space-', 'w-', 'h-', 'min-w-', 'max-w-',
+  'min-h-', 'max-h-', 'top-', 'right-', 'bottom-', 'left-', 'inset-', 'z-', 'border-', 'rounded-',
+  'shadow-', 'opacity-', 'duration-', 'transition-', 'ease-', 'scale-', 'rotate-', 'translate-',
+  'flex-', 'grid-', 'col-', 'row-', 'order-', 'basis-', 'grow-', 'shrink-', 'object-', 'overflow-',
+  'items-', 'justify-', 'content-', 'self-', 'place-', 'cursor-', 'select-', 'pointer-', 'ring-',
+  'outline-', 'blur-', 'backdrop-', 'divide-', 'fill-', 'stroke-', 'aspect-', 'animate-',
+]
+
+/** True if `c` looks like a utility class (presentation-only, not semantic). */
+export function isUtilityClass(c: string): boolean {
+  const base = c.includes(':') ? c.slice(c.lastIndexOf(':') + 1) : c
+  if (UTILITY_EXACT.has(c) || UTILITY_EXACT.has(base)) return true
+  return UTILITY_PREFIXES.some((p) => base.startsWith(p))
+}
+
+/** The first NON-utility class on the element (a more stable, semantic anchor);
+ *  null when the element has no class or only utility classes. */
+export function stableClass(el: Element): string | null {
+  return classes(el).find((c) => !isUtilityClass(c)) ?? null
+}
+
 /** IDs and test-ids that make a strong selector anchor, checked in priority order. */
 const STABLE_ATTRS = ['data-testid', 'data-test', 'data-cy', 'name', 'aria-label'] as const
 
@@ -69,7 +109,7 @@ function pathParts(el: Element): string[] {
       // REPORTED, never executed (no querySelector). Non-exploitable.
       parts.unshift(`${tag}[${STABLE_ATTRS[STABLE_ATTRS.map((a) => node!.getAttribute(a)).indexOf(testId)]}="${escapeCss(testId)}"]`)
     } else {
-      const cls = firstClass(node)
+      const cls = stableClass(node)
       parts.unshift(`${tag}${cls ? `.${escapeCss(cls)}` : ''}${nthOfType(node)}`)
     }
     node = node.parentElement

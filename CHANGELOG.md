@@ -3,7 +3,7 @@
 All notable changes to Overbug, hand-maintained (SemVer). Overbug is not published
 to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-05)
 
 - **Fixed:** `@overbug/widget` actually wires `@overbug/annotate` - the QC flow
   now opens an annotation step (pen/arrow/box/text) over the screenshot and
@@ -15,6 +15,14 @@ to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 - **Docs:** install section points to the IIFE bundle (jsDelivr/self-host) as the
   only distribution, a "Stable selectors" guide (`data-testid`), and server auth
   usage (`G2`/`G3`/`G8`).
+- **Fixed:** the selector no longer anchors on utility classes (Tailwind
+  `bg-white`, `flex`, `gap-2.5`, ...); `stableClass()`/`isUtilityClass()` prefer
+  semantic classes so selectors survive refactors instead of drifting with layout
+  tweaks (`G5`).
+- **Fixed:** the annotate layer now captures the VIEWPORT (new
+  `screenshotViewport`) instead of the tiny element rect, so small targets are
+  actually annotatable (`G11`).
+- **Docs:** per-package API reference at `docs/API.md` (`G7`).
 
 ## 0.1.0 (2026-12-04)
 

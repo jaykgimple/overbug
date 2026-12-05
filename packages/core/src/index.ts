@@ -23,6 +23,8 @@ export {
   escapeCss,
   classes,
   firstClass,
+  stableClass,
+  isUtilityClass,
 } from './selector'
 
 export { reactComponentName } from './component'
