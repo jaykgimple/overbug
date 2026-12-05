@@ -24,6 +24,47 @@ is broken but not *where*. Overbug answers *where*, exactly, in grep-able form:
 
 ![Element fingerprint](assets/capture.png)
 
+## Humans and agents
+
+Overbug is built for two audiences at once: the person who spots the bug and
+the system (human or agent) that triages it.
+
+### How a person uses it
+
+The entire tester flow is point-and-click. No console, no devtools, no form.
+
+- A small pill (**Report bug** by default) floats in a corner, isolated in a
+  Shadow DOM so your site's styles can't break it.
+- **`qc` mode (default):** click the pill -> elements highlight as you hover ->
+  click the broken element -> an annotation canvas opens over a screenshot ->
+  circle it (pen / arrow / box / text) -> **Submit**. Done.
+- **`simple` mode:** click the pill -> the report is captured and submitted
+  immediately. No selection, no annotation.
+
+The tester points at the problem and annotates it. Overbug resolves the element,
+captures the screenshot, context, console and network, and posts structured JSON.
+
+### How an agent uses it (optional)
+
+Reports are structured JSON, not free text plus a screenshot, so an AI agent can
+triage them without re-deriving *where* the bug lives:
+
+- **`fingerprint`** names the exact element (`tag`, `id`, `text`, `selector`,
+  React `component`) so the agent can locate it in code.
+- **`console` / `errors`** surface the runtime errors that led up to the report.
+- **`network`** shows the failing requests with timing.
+- **`snapshot`** is a script-stripped DOM the agent can diff; `screenshot` and
+  `annotations` are the visual evidence.
+- **The store is machine-readable.** `@overbug/server` appends one JSON report
+  per line to a JSONL file: an agent can tail it, parse each line, classify,
+  dedupe, and file/route to your tracker. (The escaped HTML admin view is for
+  humans; the JSONL is the agent's interface.)
+- **`onReport`** pipes the payload straight into your own pipeline (ticket bot,
+  triage queue, vector store) without standing up the receiver.
+
+That pairing is the point: a report a human reads at a glance *and* an agent acts
+on with zero round-trips.
+
 ## The library is one script tag
 
 ```html
