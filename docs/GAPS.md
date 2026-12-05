@@ -52,7 +52,7 @@ screenshot).
 - **What:** when a tapped element lacks `id`/`data-testid`/`data-test`, `cssPath`
   falls back to class-based `:nth-of-type`, which picks up utility classes (e.g.
   Tailwind `bg-white`, `max-w-6xl`) that are fragile.
-- **Why it matters:** Bookbrary's logo link resolved to
+- **Why it matters:** a Tailwind-styled nav link once resolved to
   `body.bg-white > div.relative:nth-of-type(1) > nav.sticky > ...`, which breaks
   on the next layout tweak.
 - **Fix:** (a) add `data-testid` adoption guidance to the README (the lib already

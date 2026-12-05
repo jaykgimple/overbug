@@ -101,9 +101,8 @@ it two ways:
 - **Self-host:** vendor `packages/widget/dist/index.global.js` (or the tracked
   `cdn/overbug.global.js`) into your `public/` and reference it relatively.
 
-This is the path the Bookbrary integration uses. The monorepo's scoped packages
-(`@overbug/core`, `@overbug/widget`, ...) are internal to the repo; external
-adoption goes through the bundle.
+The monorepo's scoped packages (`@overbug/core`, `@overbug/widget`, ...) are
+internal to the repo; external adoption goes through the bundle.
 
 For the complete setup walkthrough (modes, configuration, the self-host
 receiver, React integration, the report payload, security notes, and
