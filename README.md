@@ -31,7 +31,9 @@ the system (human or agent) that triages it.
 
 ### How a person uses it
 
-The entire tester flow is point-and-click. No console, no devtools, no form.
+Humans sit on both ends: filing the report, and reading what came in.
+
+**Filing (the tester)** is point-and-click. No console, no devtools, no form.
 
 - A small pill (**Report bug** by default) floats in a corner, isolated in a
   Shadow DOM so your site's styles can't break it.
@@ -41,8 +43,18 @@ The entire tester flow is point-and-click. No console, no devtools, no form.
 - **`simple` mode:** click the pill -> the report is captured and submitted
   immediately. No selection, no annotation.
 
-The tester points at the problem and annotates it. Overbug resolves the element,
-captures the screenshot, context, console and network, and posts structured JSON.
+**Reviewing (the developer / triager)** is just as point-and-click. A report
+arrives already assembled, so a human sees everything at a glance, without
+re-deriving "which element is this?":
+
+- the **annotated screenshot** shows exactly what the tester saw and flagged;
+- the **fingerprint** names the element (`tag`, `id`, `text`, the CSS `selector`,
+  and the React `component` on dev builds) so it is findable in code;
+- **`console` / `errors`** and **`network`** show what went wrong right before the report;
+- the **`snapshot`** is the page state at capture time.
+
+Read reports in the self-host receiver's admin view (HTML-escaped), or anywhere
+you route them: your endpoint, an `onReport` handler, a tracker, or a ticket.
 
 ### How an agent uses it (optional)
 
