@@ -16,6 +16,18 @@ export interface Identity {
 export type WidgetMode = 'simple' | 'qc'
 export type PillPosition = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left'
 
+/** Feedback classification. Mirrors the shared taxonomy across Overbug's apps. */
+export type FeedbackType = 'general' | 'bug' | 'feature' | 'idea' | 'ux' | 'content' | 'other'
+export type Severity = 'low' | 'medium' | 'high' | 'critical'
+
+/** A file attached to a report (base64 data URL, capped per-file). */
+export interface Attachment {
+  name: string
+  mime: string
+  size: number
+  dataUrl: string
+}
+
 export interface WidgetConfig {
   /** Identity stamped into every report (host-passthrough). */
   identity?: Identity
@@ -36,6 +48,10 @@ export interface WidgetConfig {
   annotate?: boolean
   /** Accent color for the pill + highlight. */
   color?: string
+  /** Show the full form (type/severity/title/labels/attachments/email). Default true. */
+  form?: boolean
+  /** Show the "My feedback" thread view (requires endpoint + identity.userId). Default true. */
+  threads?: boolean
 }
 
 export interface CaptureSet {
@@ -57,4 +73,35 @@ export interface CaptureSet {
 export interface ReportPayload extends CaptureSet {
   version: string
   meta: Identity
+  /** Form fields (present when `form` is enabled). */
+  type: FeedbackType
+  severity: Severity
+  title: string | null
+  message: string
+  labels: string[]
+  email: string | null
+  attachments: Attachment[]
+  /** Client-generated id for idempotent retries. */
+  clientId: string
+}
+
+/** Triage lifecycle (shared with the apps). */
+export type ReportStatus = 'open' | 'reviewed' | 'resolved'
+
+export interface Reply {
+  id: string
+  body: string
+  authorName: string
+  createdAt: string
+}
+
+/** A reporter-facing thread (their report + admin replies + status). */
+export interface Thread {
+  id: string
+  message: string
+  type: string
+  status: ReportStatus
+  comment: string | null
+  createdAt: string
+  replies: Reply[]
 }

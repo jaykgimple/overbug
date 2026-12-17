@@ -11,6 +11,8 @@ export interface ResolvedConfig {
   enableConsole: boolean
   enableSnapshot: boolean
   annotate: boolean
+  form: boolean
+  threads: boolean
   endpoint?: string
   onReport?: WidgetConfig['onReport']
 }
@@ -26,9 +28,11 @@ const DEFAULTS: ResolvedConfig = {
   enableConsole: true,
   enableSnapshot: true,
   annotate: true,
+  form: true,
+  threads: true,
 }
 
-const COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\))$/
+const COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\\([^)]*\\)|hsla?\\([^)]*\\))$/
 
 /** Only accept real CSS color literals; anything else (e.g. a string containing
  *  `;` or `}`) would break out of the interpolated CSS declaration. */

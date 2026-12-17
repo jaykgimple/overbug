@@ -1,20 +1,23 @@
-import { createHash } from 'node:crypto'
-import type { StoredReport, Store } from './types'
+import { createHash, randomUUID } from 'node:crypto'
+import type { StoredReport, Store, Reply, ReportStatus } from './types'
 
 export interface HandlerOptions {
   /** CORS origin to allow. Defaults to '*' (any). Restrict for production. */
   cors?: string
-  /** Optional shared secret. When set, POST and GET require it (Bearer or
-   *  `x-overbug-token` header). No auth by default. */
+  /** Optional shared secret. When set, POST requires it (Bearer or `x-overbug-token`). */
   token?: string
+  /** Optional admin secret for triage/reply/admin-console. When unset, admin is open. */
+  adminToken?: string
   /** Max POSTs per minute per IP. 0 / omitted = unlimited. */
   rateLimitPerMinute?: number
+  /** Optional widget bundle (JS) to serve at GET /widget.js. */
+  widgetBundle?: string
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' } as const
+const VALID_STATUS: ReportStatus[] = ['open', 'reviewed', 'resolved']
 
-/** Read a request body up to a cap. */
-async function readBody(req: import('node:http').IncomingMessage, cap = 1024 * 1024): Promise<string> {
+async function readBody(req: import('node:http').IncomingMessage, cap = 8 * 1024 * 1024): Promise<string> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
@@ -26,23 +29,7 @@ async function readBody(req: import('node:http').IncomingMessage, cap = 1024 * 1
 }
 
 function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
-  )
-}
-
-function adminHtml(reports: StoredReport[]): string {
-  const rows = reports
-    .slice()
-    .reverse()
-    .map((r) => {
-      const pretty = escapeHtml(JSON.stringify(r.payload, null, 2))
-      return `<details><summary>${escapeHtml(r.id)} - ${escapeHtml(r.receivedAt)}</summary><pre>${pretty}</pre></details>`
-    })
-    .join('\n')
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Overbug</title>
-<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px}details{border:1px solid #ddd;border-radius:8px;margin:8px 0;padding:8px 12px}summary{cursor:pointer;font-weight:600}pre{overflow-x:auto;background:#f6f6f6;padding:12px;border-radius:6px;font-size:12px}</style>
-</head><body><h1>Overbug reports</h1><p>${reports.length} report(s)</p>${rows}</body></html>`
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 }
 
 function clientIp(req: import('node:http').IncomingMessage): string {
@@ -51,18 +38,156 @@ function clientIp(req: import('node:http').IncomingMessage): string {
   return req.socket?.remoteAddress ?? 'unknown'
 }
 
-/** Framework-agnostic Node request handler (workable with plain http, Express,
- *  Fastify, or any adapter). POST accepts a report; GET renders the admin view. */
+/** Extract the form fields from an untrusted payload, defensively. */
+function payloadSummary(payload: unknown): { message: string; type: string; severity: string; title: string | null; email: string | null; page: string | null } {
+  const p = (payload ?? {}) as Record<string, unknown>
+  const str = (v: unknown, max = 5000) => (typeof v === 'string' ? v.slice(0, max) : '')
+  return {
+    message: str(p.message),
+    type: str(p.type, 32) || 'general',
+    severity: str(p.severity, 16) || 'medium',
+    title: typeof p.title === 'string' ? p.title.slice(0, 160) : null,
+    email: typeof p.email === 'string' ? p.email.slice(0, 254) : null,
+    page: p.page && typeof p.page === 'object' ? str((p.page as Record<string, unknown>).path, 500) : null,
+  }
+}
+
+function adminHtml(): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Overbug</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:system-ui,-apple-system,sans-serif;color:#18181b;background:#fafafa;height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#fff;border-bottom:1px solid #e4e4e7}
+header h1{font-size:15px;font-weight:700}
+#bulk{display:none;align-items:center;gap:8px;margin-left:auto}
+#bulk span{font-size:12px;color:#71717a}
+#bulk button{font:inherit;font-size:12px;font-weight:600;padding:6px 12px;border-radius:8px;border:1px solid #d4d4d8;background:#fff;cursor:pointer}
+#bulk button.primary{background:#18181b;color:#fff;border-color:#18181b}
+#board{flex:1;display:flex;gap:12px;padding:16px;overflow:hidden}
+.col{flex:1;display:flex;flex-direction:column;background:#fff;border:1px solid #e4e4e7;border-radius:12px;min-width:0}
+.col-head{padding:10px 14px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#71717a;border-bottom:1px solid #f0f0f0;display:flex;align-items:center;gap:6px}
+.count{background:#f4f4f5;border-radius:999px;padding:1px 8px;font-size:11px}
+.col-body{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.card{position:relative;padding:10px 12px;border:1px solid #e4e4e7;border-radius:10px;cursor:pointer;background:#fff}
+.card:hover{border-color:#c7c7cc}
+.card .sel{position:absolute;top:10px;right:10px}
+.card-title{font-size:13px;font-weight:600;padding-right:20px}
+.card-meta{display:flex;gap:8px;align-items:center;font-size:11px;color:#71717a;margin-top:4px}
+.sev{font-weight:700}.type{color:#52525b}.replies{color:#2563eb}
+.card-time{font-size:10px;color:#a1a1aa;margin-top:4px}
+.empty{padding:20px;text-align:center;color:#a1a1aa;font-size:12px}
+#detail{position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);background:#fff;border-left:1px solid #e4e4e7;box-shadow:-8px 0 32px rgba(0,0,0,.12);transform:translateX(100%);transition:transform .18s ease;display:flex;flex-direction:column;z-index:10}
+#detail.open{transform:translateX(0)}
+.dhead{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #e4e4e7}
+.dhead h2{font-size:15px}
+.dhead .close{font:inherit;font-size:13px;padding:4px 10px;border-radius:8px;border:1px solid #d4d4d8;background:#fff;cursor:pointer}
+.dbody{flex:1;overflow-y:auto;padding:16px}
+.meta{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;font-size:12px;color:#71717a}
+.msg{white-space:pre-wrap;font-size:14px;line-height:1.5;margin-bottom:14px;background:#fafafa;border:1px solid #e4e4e7;border-radius:10px;padding:12px}
+img.shot{max-width:100%;max-height:360px;border:1px solid #e4e4e7;border-radius:10px;margin-bottom:14px}
+.section{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#71717a;margin:14px 0 6px}
+.env{font-size:12px;color:#52525b;line-height:1.6}
+.reply{background:#fafafa;border:1px solid #e4e4e7;border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.reply .b{font-size:13px}.reply .m{font-size:11px;color:#a1a1aa;margin-top:2px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid #e4e4e7}
+select,input[type=text],textarea{font:inherit;font-size:13px;padding:8px 10px;border:1px solid #d4d4d8;border-radius:8px}
+button{font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid #d4d4d8;background:#fff;cursor:pointer}
+button.primary{background:#18181b;color:#fff;border-color:#18181b}
+textarea{width:100%;min-height:60px;margin-top:8px}
+.tpl{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tpl button{font-size:11px;font-weight:500;padding:4px 10px;color:#52525b}
+</style></head><body>
+<header><h1>Overbug</h1><div id="bulk"><span id="bulk-n"></span><button onclick="bulk('reviewed')">Mark reviewed</button><button class="primary" onclick="bulk('resolved')">Mark resolved</button></div></header>
+<div id="board"></div>
+<div id="detail"><div class="dhead"><h2>Report</h2><button class="close" onclick="closeDetail()">Close</button></div><div class="dbody" id="dbody"></div></div>
+<script>
+const $=s=>document.querySelector(s)
+const token=new URLSearchParams(location.search).get('token')
+const api=(u,o={})=>fetch(u,{...o,headers:{...(o.headers||{}),...(token?{'x-overbug-admin-token':token}:{})}})
+let current=null
+let selected=new Set()
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const sevColor=s=>s==='critical'||s==='high'?'#dc2626':s==='medium'?'#d97706':'#16a34a'
+function card(r){
+  const s=r.payload||{}; const title=s.title||(s.message||'').slice(0,80)||'(no message)'
+  return '<div class="card" data-id="'+esc(r.id)+'"><input type="checkbox" class="sel" data-id="'+esc(r.id)+'">'+
+    '<div class="card-title">'+esc(title)+'</div>'+
+    '<div class="card-meta"><span class="sev" style="color:'+sevColor(s.severity)+'">'+esc(s.severity||'medium')+'</span><span class="type">'+esc(s.type||'general')+'</span>'+(r.replies&&r.replies.length?'<span class="replies">'+r.replies.length+' reply</span>':'')+'</div>'+
+    '<div class="card-time">'+esc((r.receivedAt||'').slice(0,16).replace('T',' '))+'</div></div>'
+}
+function col(status,label,reports){
+  const items=reports.filter(r=>r.status===status)
+  return '<div class="col" data-status="'+status+'"><div class="col-head">'+label+' <span class="count">'+items.length+'</span></div>'+
+    '<div class="col-body">'+(items.length?items.map(card).join(''):'<div class="empty">None</div>')+'</div></div>'
+}
+async function render(){
+  const res=await api('/api/reports'); if(!res.ok)return; const d=await res.json(); const reports=d.reports||[]
+  $('#board').innerHTML=col('open','Open',reports)+col('reviewed','Reviewed',reports)+col('resolved','Resolved',reports)
+  document.querySelectorAll('.card').forEach(c=>{
+    c.addEventListener('click',e=>{ if(e.target.classList.contains('sel'))return; load(c.dataset.id) })
+    c.querySelector('.sel').addEventListener('change',e=>{
+      if(e.target.checked)selected.add(c.dataset.id); else selected.delete(c.dataset.id)
+      $('#bulk').style.display=selected.size?'flex':'none'
+      $('#bulk-n').textContent=selected.size+' selected'
+    })
+  })
+}
+async function load(id){
+  const r=await api('/api/reports/'+id); if(!r.ok)return; const d=await r.json(); current=d.report
+  const s=current.payload||{}; const page=(s.page&&s.page.path)||''; const el=s.fingerprint
+  $('#dbody').innerHTML='<div class="meta"><span>#'+esc(current.id)+'</span><span>'+esc(current.status)+'</span><span>'+esc(s.severity)+'</span><span>'+esc(s.type)+'</span><span>'+new Date(current.receivedAt).toLocaleString()+'</span></div>'+
+    '<h2 style="font-size:16px;margin-bottom:8px">'+esc(s.title||s.message||'(no message)')+'</h2>'+
+    (s.message?'<div class="msg"></div>':'')+
+    (s.screenshot?'<img class="shot" src="'+s.screenshot+'">':'')+
+    (el?'<div class="section">Selected element</div><div class="env">'+esc(el.tag)+(el.id?'#'+esc(el.id):'')+' · '+esc(el.selector||'')+'</div>':'')+
+    '<div class="section">Environment</div><div class="env">'+(page?'Page: '+esc(page)+'<br>':'')+(s.meta&&s.meta.email?'Reporter: '+esc(s.meta.email)+'<br>':'')+'</div>'+
+    '<div class="section">Replies</div><div id="replies"></div>'+
+    '<div class="controls"><select id="status"><option value="open">open</option><option value="reviewed">reviewed</option><option value="resolved">resolved</option></select>'+
+    '<input type="text" id="comment" placeholder="Admin note (shown to reporter)">'+
+    '<button class="primary" onclick="save()">Save</button></div>'+
+    '<div class="section">Reply</div><textarea id="reply" placeholder="Reply to reporter..."></textarea>'+
+    '<div class="tpl"><button data-tpl="Thanks for the report">Thanks</button><button data-tpl="Need more info">Need more info</button><button data-tpl="Fixed in the latest release">Fixed</button></div>'+
+    '<button class="primary" style="margin-top:8px" onclick="reply()">Send reply</button>'
+  $('#status').value=current.status; $('#comment').value=current.comment||''
+  const msg=$('.msg'); if(msg) msg.textContent=s.message
+  const reps=$('#replies'); (current.replies||[]).forEach(r=>{const d=document.createElement('div');d.className='reply';d.innerHTML='<div class="b"></div><div class="m"></div>';d.querySelector('.b').textContent=r.body;d.querySelector('.m').textContent=r.authorName+' · '+new Date(r.createdAt).toLocaleString();reps.appendChild(d)})
+  $('#detail').classList.add('open')
+  document.querySelectorAll('.tpl button').forEach(b=>b.addEventListener('click',()=>{$('#reply').value=b.dataset.tpl}))
+}
+function closeDetail(){$('#detail').classList.remove('open')}
+function tpl(t){$('#reply').value=t}
+async function save(){
+  const body=JSON.stringify({status:$('#status').value,comment:$('#comment').value})
+  await api('/api/reports/'+current.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body}); closeDetail(); render()
+}
+async function reply(){
+  const body=JSON.stringify({body:$('#reply').value})
+  await api('/api/reports/'+current.id+'/replies',{method:'POST',headers:{'Content-Type':'application/json'},body}); closeDetail(); render()
+}
+async function bulk(status){
+  for(const id of selected){await api('/api/reports/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status})})}
+  selected.clear(); $('#bulk').style.display='none'; render()
+}
+render()
+</script></body></html>`
+}
+
+/** Framework-agnostic Node request handler. Routes:
+ *  POST /api/reports, GET /api/reports, GET/PATCH /api/reports/:id,
+ *  POST /api/reports/:id/replies, GET /api/mine, POST /api/mine/read,
+ *  GET /admin (console), GET / (redirect), GET /widget.js (bundle). */
 export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
   const cors = opts.cors ?? '*'
   const token = opts.token || null
+  const adminToken = opts.adminToken || null
   const limit = opts.rateLimitPerMinute ?? 0
+  const widgetBundle = opts.widgetBundle || null
   const hits = new Map<string, number[]>()
 
   const authorized = (req: import('node:http').IncomingMessage): boolean =>
-    !token ||
-    req.headers['authorization'] === `Bearer ${token}` ||
-    req.headers['x-overbug-token'] === token
+    !token || req.headers['authorization'] === `Bearer ${token}` || req.headers['x-overbug-token'] === token
+
+  const adminAuthorized = (req: import('node:http').IncomingMessage, url: URL): boolean =>
+    !adminToken || req.headers['authorization'] === `Bearer ${adminToken}` || req.headers['x-overbug-admin-token'] === adminToken || url.searchParams.get('token') === adminToken
 
   const overLimit = (ip: string): boolean => {
     if (!limit) return false
@@ -73,61 +198,141 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
     return arr.length > limit
   }
 
+  const json = (res: import('node:http').ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, JSON_HEADERS)
+    res.end(JSON.stringify(body))
+  }
+
   return async (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => {
     res.setHeader('Access-Control-Allow-Origin', cors)
-    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Overbug-Token')
+    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, PATCH, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Overbug-Token, X-Overbug-Admin-Token')
 
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204)
-      res.end()
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
+
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    const path = url.pathname
+    const method = req.method ?? 'GET'
+
+    // widget bundle
+    if (method === 'GET' && path === '/widget.js') {
+      if (!widgetBundle) { json(res, 404, { error: 'no widget bundle configured' }); return }
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' })
+      res.end(widgetBundle)
       return
     }
 
-    if (!authorized(req)) {
-      res.writeHead(401, JSON_HEADERS)
-      res.end(JSON.stringify({ error: 'unauthorized' }))
+    // admin console
+    if (method === 'GET' && (path === '/admin' || path === '/')) {
+      if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end(adminHtml())
       return
     }
 
-    if (req.method === 'POST') {
-      if (overLimit(clientIp(req))) {
-        res.writeHead(429, JSON_HEADERS)
-        res.end(JSON.stringify({ error: 'too many requests' }))
-        return
-      }
+    // submit report
+    if (method === 'POST' && path === '/api/reports') {
+      if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
+      if (overLimit(clientIp(req))) { json(res, 429, { error: 'too many requests' }); return }
       let body: string
-      try {
-        body = await readBody(req)
-      } catch {
-        res.writeHead(413, JSON_HEADERS)
-        res.end(JSON.stringify({ error: 'payload too large' }))
-        return
-      }
+      try { body = await readBody(req) } catch { json(res, 413, { error: 'payload too large' }); return }
       let parsed: unknown
-      try {
-        parsed = JSON.parse(body)
-      } catch {
-        res.writeHead(400, JSON_HEADERS)
-        res.end(JSON.stringify({ error: 'invalid JSON' }))
-        return
+      try { parsed = JSON.parse(body) } catch { json(res, 400, { error: 'invalid JSON' }); return }
+      // idempotent dedup by clientId
+      const clientId = (parsed as Record<string, unknown>)?.clientId
+      if (typeof clientId === 'string' && clientId) {
+        const existing = (await store.list()).find((r) => (r.payload as Record<string, unknown>)?.clientId === clientId)
+        if (existing) { json(res, 201, { id: existing.id }); return }
       }
       const id = createHash('sha256').update(body).digest('hex').slice(0, 12)
-      const report: StoredReport = { id, receivedAt: new Date().toISOString(), payload: parsed }
+      const report: StoredReport = {
+        id, receivedAt: new Date().toISOString(), payload: parsed,
+        status: 'open', comment: null, reviewedBy: null, reviewedAt: null, resolvedAt: null,
+        lastUserViewedAt: null, replies: [],
+      }
       await store.append(report)
-      res.writeHead(201, JSON_HEADERS)
-      res.end(JSON.stringify({ id }))
+      json(res, 201, { id })
       return
     }
 
-    if (req.method === 'GET') {
-      const reports = await store.list()
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-      res.end(adminHtml(reports))
+    // list reports
+    if (method === 'GET' && path === '/api/reports') {
+      if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
+      json(res, 200, { reports: await store.list() })
       return
     }
 
-    res.writeHead(405, JSON_HEADERS)
-    res.end(JSON.stringify({ error: 'method not allowed' }))
+    // report detail / triage / reply
+    const detailMatch = path.match(/^\/api\/reports\/([^/]+)(?:\/replies)?$/)
+    if (detailMatch) {
+      const id = detailMatch[1]!
+      const isReply = path.endsWith('/replies')
+      if (method === 'GET' && !isReply) {
+        if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
+        const report = await store.get(id)
+        if (!report) { json(res, 404, { error: 'not found' }); return }
+        json(res, 200, { report })
+        return
+      }
+      if (method === 'PATCH' && !isReply) {
+        if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
+        let body: Record<string, unknown> = {}
+        try { body = JSON.parse(await readBody(req)) } catch { json(res, 400, { error: 'invalid JSON' }); return }
+        const report = await store.get(id)
+        if (!report) { json(res, 404, { error: 'not found' }); return }
+        const patch: Partial<StoredReport> = {}
+        if (typeof body.status === 'string' && VALID_STATUS.includes(body.status as ReportStatus)) {
+          patch.status = body.status as ReportStatus
+          const now = new Date().toISOString()
+          if (patch.status === 'open') { patch.reviewedBy = null; patch.reviewedAt = null; patch.resolvedAt = null }
+          else { patch.reviewedBy = body.reviewedBy as string ?? 'admin'; patch.reviewedAt = now; patch.resolvedAt = patch.status === 'resolved' ? now : null }
+        }
+        if (typeof body.comment === 'string') patch.comment = body.comment.slice(0, 4000) || null
+        await store.update(id, patch)
+        json(res, 200, { report: await store.get(id) })
+        return
+      }
+      if (method === 'POST' && isReply) {
+        if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
+        let body: Record<string, unknown> = {}
+        try { body = JSON.parse(await readBody(req)) } catch { json(res, 400, { error: 'invalid JSON' }); return }
+        const text = typeof body.body === 'string' ? body.body.trim() : ''
+        if (!text) { json(res, 400, { error: 'reply text required' }); return }
+        const report = await store.get(id)
+        if (!report) { json(res, 404, { error: 'not found' }); return }
+        const reply: Reply = { id: randomUUID(), body: text.slice(0, 4000), authorName: 'Support', createdAt: new Date().toISOString() }
+        await store.addReply(id, reply)
+        json(res, 201, { reply })
+        return
+      }
+    }
+
+    // my feedback (threads + unread)
+    if (method === 'GET' && path === '/api/mine') {
+      const userId = url.searchParams.get('userId')
+      if (!userId) { json(res, 400, { error: 'userId required' }); return }
+      const reports = (await store.list()).filter((r) => (r.payload as Record<string, unknown>)?.meta && ((r.payload as Record<string, unknown>).meta as Record<string, unknown>)?.userId === userId)
+      let unread = 0
+      const threads = reports.map((r) => {
+        const s = payloadSummary(r.payload)
+        const since = r.lastUserViewedAt ? new Date(r.lastUserViewedAt).getTime() : 0
+        unread += r.replies.filter((x) => new Date(x.createdAt).getTime() > since).length
+        return { id: r.id, message: s.message, type: s.type, status: r.status, comment: r.comment, createdAt: r.receivedAt, replies: r.replies }
+      })
+      json(res, 200, { threads, unread })
+      return
+    }
+
+    if (method === 'POST' && path === '/api/mine/read') {
+      const userId = url.searchParams.get('userId')
+      if (!userId) { json(res, 400, { error: 'userId required' }); return }
+      const reports = (await store.list()).filter((r) => (r.payload as Record<string, unknown>)?.meta && ((r.payload as Record<string, unknown>).meta as Record<string, unknown>)?.userId === userId)
+      const now = new Date().toISOString()
+      for (const r of reports) await store.update(r.id, { lastUserViewedAt: now })
+      json(res, 200, { success: true })
+      return
+    }
+
+    json(res, 404, { error: 'not found' })
   }
 }

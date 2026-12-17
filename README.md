@@ -2,27 +2,46 @@
 
 **Catch the bug where it lives.**
 
-Turn a single tap into a complete, stable, AI-triage-ready bug report. Overbug is
-a free, MIT-licensed, framework-agnostic capture toolkit for in-app bug reporting
-and QA. You embed it in your site; a tester taps any element; Overbug resolves the
-tap to the *meaningful* element, fingerprints it, captures context, and emits
-structured JSON that a human **or an AI agent** can triage without re-deriving
-where the bug lives.
+Overbug is a free, MIT-licensed, self-hostable user-feedback product. Drop one
+script tag into your app and you get a floating "report a bug" button that opens
+a full feedback form: screen capture with annotation, an element picker,
+attachments, and a "My feedback" thread view. Pair it with the zero-dependency
+receiver and you get a complete triage console (status, admin notes, replies)
+backed by a durable JSON-lines store. Everything is structured JSON, so a human
+**or an AI agent** can triage a report without re-deriving where the bug lives.
 
-![Overbug hero](assets/hero.png)
+## Screenshots
+
+The floating bug pill, the comment-first form, and the triage console:
+
+![Floating bug pill](assets/pill.png)
+
+![Comment-first form](assets/form.png)
+
+![Add details](assets/details.png)
+
+![My feedback threads](assets/threads.png)
+
+![Admin kanban](assets/admin.png)
 
 ## Why Overbug
 
 Most "report a bug" widgets capture a screenshot and text. That answers *what*
-is broken but not *where*. Overbug answers *where*, exactly, in grep-able form:
+is broken but not *where*. Overbug answers *where*, exactly, in grep-able form,
+and wraps it in a product a team can actually run:
 
+- **A real form**, not just a capture: type, severity, title, comment, labels,
+  attachments, and your email, with a comment-first layout and progressive
+  disclosure so filing takes seconds.
 - **Resolves** a tap up to the nearest interactive *or* identified ancestor.
 - **Fingerprints** the element + a unique CSS selector with stable fallbacks.
 - **Names the React component** (dev builds) via the fiber tree, best-effort.
 - **Captures context**: screenshot, console, network timing, page info, DOM snapshot.
-- **Lets the user annotate** (pen/arrow/box) before submitting.
-
-![Element fingerprint](assets/capture.png)
+- **Lets the user annotate** (pen/arrow/box/text) before submitting.
+- **Threads**: users see their reports, status, and your replies, with an unread
+  badge on the pill.
+- **Triage**: a three-column kanban board (open / reviewed / resolved) with bulk
+  actions and reply templates.
 
 ## Humans and agents
 
@@ -31,21 +50,21 @@ the system (human or agent) that triages it.
 
 ### How a person uses it
 
-Humans sit on both ends: filing the report, and reading what came in.
+**Filing (the tester)** is point-and-click. No console, no devtools.
 
-**Filing (the tester)** is point-and-click. No console, no devtools, no form.
-
-- A small pill (**Report bug** by default) floats in a corner, isolated in a
+- A small pill (a bug icon, by default) floats in a corner, isolated in a
   Shadow DOM so your site's styles can't break it.
-- **`qc` mode (default):** click the pill -> elements highlight as you hover ->
-  click the broken element -> an annotation canvas opens over a screenshot ->
-  circle it (pen / arrow / box / text) -> **Submit**. Done.
-- **`simple` mode:** click the pill -> the report is captured and submitted
-  immediately. No selection, no annotation.
+- Click the pill -> a form opens (bottom sheet on mobile, floating card on
+  desktop) -> describe the issue -> optionally add a screenshot (with a
+  full-screen annotation editor), pick the broken element, or attach files ->
+  **Send**. Done.
+- The form is comment-first: the only required field is the description.
+  Type, severity, title, labels, and email sit behind "Add details".
+- A **My feedback** tab lists their reports with status (open / reviewed /
+  resolved), your replies, and an unread badge on the pill.
 
 **Reviewing (the developer / triager)** is just as point-and-click. A report
-arrives already assembled, so a human sees everything at a glance, without
-re-deriving "which element is this?":
+arrives already assembled, so a human sees everything at a glance:
 
 - the **annotated screenshot** shows exactly what the tester saw and flagged;
 - the **fingerprint** names the element (`tag`, `id`, `text`, the CSS `selector`,
@@ -53,8 +72,9 @@ re-deriving "which element is this?":
 - **`console` / `errors`** and **`network`** show what went wrong right before the report;
 - the **`snapshot`** is the page state at capture time.
 
-Read reports in the self-host receiver's admin view (HTML-escaped), or anywhere
-you route them: your endpoint, an `onReport` handler, a tracker, or a ticket.
+Read and triage reports in the self-host receiver's admin console (client-rendered,
+so report data never touches the server HTML), or anywhere you route them: your
+endpoint, an `onReport` handler, a tracker, or a ticket.
 
 ### How an agent uses it (optional)
 
@@ -69,8 +89,8 @@ triage them without re-deriving *where* the bug lives:
   `annotations` are the visual evidence.
 - **The store is machine-readable.** `@overbug/server` appends one JSON report
   per line to a JSONL file: an agent can tail it, parse each line, classify,
-  dedupe, and file/route to your tracker. (The escaped HTML admin view is for
-  humans; the JSONL is the agent's interface.)
+  dedupe, and file/route to your tracker. (The admin console is for humans; the
+  JSONL and the REST API are the agent's interface.)
 - **`onReport`** pipes the payload straight into your own pipeline (ticket bot,
   triage queue, vector store) without standing up the receiver.
 
@@ -80,17 +100,16 @@ on with zero round-trips.
 ## The library is one script tag
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.1.1/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.2.0/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
-    endpoint: 'https://you.example/api/report',
-    identity: { userId: '42', email: 'tester@example.com', qc: true },
-    mode: 'qc',
+    endpoint: 'https://feedback.example.com',   // your Overbug server
+    identity: { userId: '42', email: 'tester@example.com' },
   })
 </script>
 ```
 
-A floating pill appears. Clicking it arms element selection.
+A floating bug pill appears. Clicking it opens the form.
 
 ## Install
 
@@ -116,16 +135,16 @@ reference is in [`docs/API.md`](docs/API.md).
 | `@overbug/core` | Element capture: resolve + fingerprint + selector + React name |
 | `@overbug/capture` | Screenshot, console taps, network timing, page context, snapshot |
 | `@overbug/annotate` | Canvas annotation (serializable strokes) |
-| `@overbug/widget` | The floating pill (composes the above) |
+| `@overbug/widget` | The floating pill + full form (composes the above) |
 | `@overbug/react` | `useOverbug` hook + `<Overbug>` component |
-| `@overbug/server` | Zero-dep self-host receiver + JSON-lines store + admin view |
+| `@overbug/server` | Zero-dep self-host receiver: REST API, JSON-lines store, triage console |
 
 ## Quick start
 
 ### Widget (script tag)
 
-Load `@overbug/widget` as an IIFE (`dist/index.global.js`, ~20 KB, zero deps) and
-call `Overbug.init`. Two modes:
+Load `@overbug/widget` as an IIFE (`dist/index.global.js`, zero deps) and call
+`Overbug.init`. The form is always available; `mode` controls capture:
 
 - `mode: 'simple'` — capture the page and submit immediately.
 - `mode: 'qc'` — select an element, annotate, then submit (default).
@@ -139,8 +158,8 @@ export function App() {
   return (
     <>
       <Overbug
-        endpoint="/api/report"
-        identity={{ userId: user.id, email: user.email, qc: true }}
+        endpoint="/api"
+        identity={{ userId: user.id, email: user.email }}
       />
       {/* your app */}
     </>
@@ -154,23 +173,34 @@ export function App() {
 node packages/server/dist/cli.js 8080 ./reports.jsonl
 ```
 
-POST reports to it; browse them at `http://localhost:8080`. Set `OVERBUG_TOKEN`
-to require a shared secret (`Authorization: Bearer <token>` or the
-`x-overbug-token` header) on both POST and the admin view, and
-`OVERBUG_RATE_LIMIT` to cap POSTs per minute per IP.
+The server exposes a REST API (`POST /api/reports`, `GET /api/reports`,
+`GET/PATCH /api/reports/:id`, `POST /api/reports/:id/replies`, `GET /api/mine`,
+`POST /api/mine/read`), a three-column kanban admin console at `/admin`, and
+serves the widget bundle at `/widget.js` (set `OVERBUG_WIDGET=/path/to/index.global.js`).
+
+Environment:
+
+- `OVERBUG_TOKEN` — require a shared secret on POST (`Authorization: Bearer <token>`
+  or the `x-overbug-token` header).
+- `OVERBUG_ADMIN_TOKEN` — protect the admin console and triage/reply endpoints.
+- `OVERBUG_RATE_LIMIT` — cap POSTs per minute per IP.
+- `OVERBUG_CORS` — allowed origin (default `*`).
 
 ### The report payload
 
 ```ts
 {
-  version: '0.1.0',
+  version: '0.2.0',
   meta: { userId, email, role, qc },
   page: { url, referrer, userAgent, viewport, lang, timezone, timestamp },
   fingerprint: { tag, id, className, role, ariaLabel, text, selector, selectorFallbacks, component, context, resolved },
+  type: 'bug', severity: 'medium', title: '...', message: '...',
+  labels: [], email: '...', attachments: [],
   screenshot: '<data-url> | null',   // null if canvas tainted (cross-origin)
   network: [], console: [], errors: [],
   snapshot: '<redacted HTML>',
-  annotations: []
+  annotations: [],
+  clientId: '<idempotency key>'
 }
 ```
 
@@ -197,7 +227,8 @@ Read `SECURITY.md` for the full trust model. Key points:
 - The library is **read-only**; the only network surface is the widget's submit
   to an embedder-configured endpoint.
 - **Everything captured is untrusted.** Treat snapshot/console/url as plain text,
-  never `innerHTML`.
+  never `innerHTML`. The admin console is client-rendered and escapes every
+  payload field before display.
 - `page.url` and `referrer` are **token-redacted** before capture.
 - Every commit passes typecheck + tests + build + `pnpm audit` (0 vulns).
 
