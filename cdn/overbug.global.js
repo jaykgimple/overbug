@@ -30,6 +30,41 @@ var Overbug = (() => {
     version: () => VERSION
   });
 
+  // src/strings.ts
+  var DEFAULT_STRINGS = {
+    reportBug: "Report bug",
+    sendFeedback: "Send feedback",
+    myFeedback: "My feedback",
+    newFeedback: "New feedback",
+    whatWentWrong: "What went wrong?",
+    describePlaceholder: "Describe the issue or idea...",
+    screenshot: "Screenshot",
+    fullPage: "Full page",
+    pickElement: "Pick element",
+    attach: "Attach",
+    addDetails: "Add details (type, severity, title, labels)",
+    hideDetails: "Hide details",
+    type: "Type",
+    severity: "Severity",
+    title: "Title (optional)",
+    labels: "Labels (optional)",
+    email: "Your email (optional)",
+    addLabelPlaceholder: "Add a label, press Enter",
+    send: "Send feedback",
+    sending: "Sending\u2026",
+    feedbackReceived: "Feedback received",
+    followUpdates: "You can follow updates and reply from My feedback.",
+    viewReport: "View report",
+    sendAnother: "Send another",
+    noFeedback: "No feedback yet. Replies from our team will appear here.",
+    reply: "Reply",
+    replyPlaceholder: "Reply to the team...",
+    capture: "Screenshot",
+    crop: "Crop",
+    annotate: "Annotate",
+    done: "Done"
+  };
+
   // src/config.ts
   var PALETTES = {
     rose: { name: "rose", accent: "#e11d48", accentHover: "#be123c", accentSoft: "#ffe4e6", accentContrast: "#ffffff" },
@@ -70,6 +105,10 @@ var Overbug = (() => {
       annotate: raw.annotate ?? true,
       form: raw.form ?? true,
       threads: raw.threads ?? true,
+      token: raw.token,
+      redact: raw.redact ?? [],
+      fullPage: raw.fullPage ?? false,
+      strings: { ...DEFAULT_STRINGS, ...raw.strings },
       endpoint: raw.endpoint,
       onReport: raw.onReport
     };
@@ -571,10 +610,31 @@ var Overbug = (() => {
     const src = node ?? document.body ?? document.documentElement;
     const clone = src.cloneNode(true);
     const all = [clone, ...descendants(clone)];
+    const redacted = opts.redact ?? [];
+    const matchesRedact = (el) => {
+      for (const s of redacted) {
+        try {
+          if (el.matches(s)) return true;
+        } catch {
+        }
+      }
+      return false;
+    };
     for (const el of all) {
       if (opts.stripScripts && el.tagName.toLowerCase() === "script") {
         el.remove();
         continue;
+      }
+      if (matchesRedact(el)) {
+        el.remove();
+        continue;
+      }
+      if (el.tagName.toLowerCase() === "input" && el.hasAttribute("value")) {
+        const type = (el.getAttribute("type") || "text").toLowerCase();
+        const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
+        if (type === "password" || type === "email" || type === "tel" || type === "number" || ac === "email" || ac.startsWith("cc-")) {
+          el.setAttribute("value", "\u2022\u2022\u2022");
+        }
       }
       for (const a of Array.from(el.attributes)) {
         const name = a.name.toLowerCase();
@@ -624,6 +684,17 @@ var Overbug = (() => {
     const height = Math.max(1, Math.round((opts.height ?? rect.height) * scale));
     const clone = node.cloneNode(true);
     inlineComputedStyles(clone, node);
+    if (opts.redact?.length) {
+      const redacted = [clone, ...Array.from(clone.querySelectorAll("*"))];
+      for (const el of redacted) {
+        for (const s of opts.redact) {
+          try {
+            if (el.matches(s)) el.style.visibility = "hidden";
+          } catch {
+          }
+        }
+      }
+    }
     const svg = document.createElementNS(NS_SVG, "svg");
     svg.setAttribute("xmlns", NS_SVG);
     svg.setAttribute("width", String(width));
@@ -693,7 +764,7 @@ var Overbug = (() => {
   }
 
   // src/version.ts
-  var VERSION = "0.4.0";
+  var VERSION = "0.5.0";
 
   // src/report.ts
   async function assembleReport(input) {
@@ -729,7 +800,9 @@ var Overbug = (() => {
       labels: form.labels,
       email: form.email,
       attachments: form.attachments,
-      clientId: form.clientId
+      clientId: form.clientId,
+      breadcrumbs: runtime.breadcrumbs,
+      preInitErrors: runtime.preInitErrors
     };
     input.stopConsole?.();
     input.stopNetwork?.();
@@ -741,9 +814,11 @@ var Overbug = (() => {
       return;
     }
     if (!cfg.endpoint) return;
+    const headers = { "Content-Type": "application/json" };
+    if (cfg.token) headers["x-overbug-token"] = cfg.token;
     const res = await fetch(`${cfg.endpoint}/api/reports`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(payload)
     });
     if (!res.ok) throw new Error(`report rejected: ${res.status}`);
@@ -946,6 +1021,7 @@ var Overbug = (() => {
 button { font: inherit; cursor: pointer; background: none; border: none; color: inherit; }
 input, textarea, select { font: inherit; color: inherit; }
 svg { display: block; }
+:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
 
 .ob-root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #18181b; }
 
@@ -961,10 +1037,13 @@ svg { display: block; }
 .ob-pill:hover { transform: translateY(-1px); background: var(--ob-accent-hover); }
 .ob-pill:active { transform: translateY(0); }
 .ob-pill svg { width: 24px; height: 24px; }
+.ob-pill.pos-bottom-left { right: auto; left: 20px; }
+.ob-pill.pos-top-right { bottom: auto; top: 20px; }
+.ob-pill.pos-top-left { right: auto; left: 20px; bottom: auto; top: 20px; }
 .ob-badge {
   position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px;
-  padding: 0 5px; border-radius: 9px; background: #ef4444; color: #fff;
-  font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  padding: 0 5px; border-radius: 9px; background: #dc2626; color: #fff;
+  font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
   border: 2px solid #fff;
 }
 
@@ -982,6 +1061,8 @@ svg { display: block; }
     max-height: 85vh; border-radius: 18px;
     box-shadow: 0 12px 48px rgba(0,0,0,.22);
   }
+  .ob-panel.pos-bottom-left, .ob-panel.pos-top-left { left: 20px; right: auto; }
+  .ob-panel.pos-top-right, .ob-panel.pos-top-left { bottom: auto; top: 84px; }
 }
 .ob-handle { display: flex; justify-content: center; padding-top: 8px; }
 .ob-handle div { width: 40px; height: 4px; border-radius: 2px; background: #d4d4d8; }
@@ -1003,7 +1084,7 @@ svg { display: block; }
 .ob-body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 
 .ob-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #71717a; margin-bottom: 6px; }
-.ob-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ob-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ob-chip {
   padding: 6px 12px; border-radius: 999px; font-size: 12px; color: #52525b;
   background: #f4f4f5; border: 1px solid transparent;
@@ -1012,13 +1093,18 @@ svg { display: block; }
 
 .ob-input, .ob-textarea {
   width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #d4d4d8;
-  background: #fff; font-size: 16px; outline: none;
+  background: #fff; font-size: 16px;
 }
-.ob-input:focus, .ob-textarea:focus { border-color: var(--ob-accent); box-shadow: 0 0 0 3px var(--ob-accent-soft); }
+.ob-input:focus, .ob-textarea:focus { border-color: var(--ob-accent); box-shadow: 0 0 0 3px var(--ob-accent-soft); outline: none; }
 .ob-textarea { resize: none; min-height: 88px; }
 .ob-hero { min-height: 96px; font-size: 15px; }
 .ob-disclosure { align-self: flex-start; font-size: 12px; font-weight: 500; color: var(--ob-accent); padding: 2px 0; }
 .ob-disclosure:hover { text-decoration: underline; }
+.ob-label-add {
+  flex: 1; min-width: 120px; padding: 6px 10px; border-radius: 999px;
+  border: 1px solid #d4d4d8; background: #fff; font-size: 12px;
+}
+.ob-label-add:focus { border-color: var(--ob-accent); box-shadow: 0 0 0 3px var(--ob-accent-soft); outline: none; }
 
 .ob-toolbar { display: flex; gap: 8px; }
 .ob-tool {
@@ -1037,7 +1123,7 @@ svg { display: block; }
 .ob-card-actions { display: flex; gap: 10px; margin-top: 4px; }
 .ob-link { font-size: 12px; color: var(--ob-accent); }
 .ob-link:hover { text-decoration: underline; }
-.ob-remove { padding: 4px; border-radius: 6px; color: #a1a1aa; }
+.ob-remove { padding: 4px; border-radius: 6px; color: #71717a; }
 .ob-remove:hover { background: #f4f4f5; color: #52525b; }
 .ob-remove svg { width: 14px; height: 14px; }
 
@@ -1063,45 +1149,71 @@ svg { display: block; }
 .ob-btn-primary:hover { background: var(--ob-accent-hover); border-color: var(--ob-accent-hover); }
 
 /* Threads */
-.ob-thread { padding: 12px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fafafa; }
+.ob-thread { padding: 12px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fafafa; display: flex; flex-direction: column; gap: 6px; }
 .ob-thread-msg { font-size: 13px; color: #18181b; }
-.ob-thread-meta { font-size: 11px; color: #71717a; margin: 4px 0 8px; }
+.ob-thread-meta { font-size: 11px; color: #71717a; }
 .ob-pill-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 600; text-transform: uppercase; }
-.ob-reply { padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid #e4e4e7; margin-top: 6px; }
+.ob-reply { padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid #e4e4e7; }
 .ob-reply-body { font-size: 12px; color: #3f3f46; }
-.ob-reply-meta { font-size: 10px; color: #a1a1aa; margin-top: 2px; }
+.ob-reply-meta { font-size: 11px; color: #71717a; margin-top: 2px; }
+.ob-reply-box { display: flex; gap: 6px; margin-top: 6px; }
+.ob-reply-box .ob-input { font-size: 13px; }
+.ob-reply-send { flex-shrink: 0; padding: 8px 12px; border-radius: 8px; background: var(--ob-accent); color: var(--ob-accent-contrast); font-size: 12px; font-weight: 600; }
 .ob-empty { text-align: center; padding: 32px 16px; color: #71717a; font-size: 13px; }
 
-/* Full-screen annotation */
-.ob-annotate { position: fixed; inset: 0; z-index: 2147483002; background: rgba(0,0,0,.92); display: flex; flex-direction: column; }
-.ob-annotate-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; color: #fff; }
-.ob-annotate-title { font-size: 14px; font-weight: 500; }
-.ob-annotate-body { flex: 1; overflow: auto; padding: 0 16px 16px; }
-.ob-annotate-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
-.ob-atool { padding: 6px 12px; border-radius: 8px; font-size: 12px; color: #e4e4e7; background: rgba(255,255,255,.08); }
-.ob-atool[aria-pressed="true"] { background: var(--ob-accent); color: var(--ob-accent-contrast); }
-.ob-acolor { width: 20px; height: 20px; border-radius: 50%; }
-.ob-acolor[aria-pressed="true"] { outline: 2px solid #fff; }
-.ob-annotate-stage { position: relative; display: inline-block; background: #000; border-radius: 6px; overflow: hidden; }
-.ob-annotate-stage canvas { position: absolute; inset: 0; touch-action: none; }
-.ob-crop-stage { position: relative; display: inline-block; }
-.ob-crop-stage img { display: block; max-width: 100%; }
-.ob-crop-box { position: absolute; border: 2px dashed #fff; background: rgba(255,255,255,.15); pointer-events: none; }
-
-/* Element pick confirm */
-.ob-confirm { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2147483002; width: min(360px, 92vw); background: #fff; border: 1px solid #e4e4e7; border-radius: 14px; padding: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
-.ob-confirm-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #71717a; }
-.ob-confirm-el { font-family: ui-monospace, monospace; font-size: 12px; color: #18181b; margin-top: 4px; word-break: break-all; }
-.ob-confirm-actions { display: flex; gap: 8px; margin-top: 10px; }
-
-/* Inspect pill */
-.ob-inspect { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2147483002; padding: 8px 16px; border-radius: 999px; background: #18181b; color: #fcd34d; font-size: 13px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.ob-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
 .ob-spin { animation: ob-spin 1s linear infinite; }
 @keyframes ob-spin { to { transform: rotate(360deg); } }
+
 @media (prefers-reduced-motion: reduce) {
   .ob-pill, .ob-panel { transition: none; }
   .ob-spin { animation: none; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .ob-panel { background: #18181b; border-color: #3f3f46; }
+  .ob-handle div { background: #3f3f46; }
+  .ob-tabs { border-color: #3f3f46; }
+  .ob-title, .ob-thread-msg { color: #fafafa; }
+  .ob-close, .ob-tab, .ob-label, .ob-thread-meta, .ob-card-sub, .ob-empty, .ob-done-sub { color: #a1a1aa; }
+  .ob-input, .ob-textarea, .ob-label-add { background: #27272a; border-color: #3f3f46; color: #fafafa; }
+  .ob-chip { background: #27272a; color: #d4d4d8; }
+  .ob-tool, .ob-card, .ob-thread, .ob-reply, .ob-btn { background: #27272a; border-color: #3f3f46; color: #e4e4e7; }
+  .ob-card-name, .ob-reply-body { color: #e4e4e7; }
+  .ob-close:hover, .ob-remove:hover { background: #3f3f46; }
+}
+`;
+  var OVERLAY_CSS = `
+.ob-annotate { position: fixed; inset: 0; z-index: 2147483002; background: rgba(0,0,0,.94); display: flex; flex-direction: column; }
+.ob-annotate-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; color: #fff; }
+.ob-annotate-title { font-size: 14px; font-weight: 500; }
+.ob-annotate-head:focus-within, .ob-annotate:focus-within { outline: none; }
+.ob-annotate-body { flex: 1; overflow: auto; padding: 0 16px 16px; }
+.ob-annotate-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.ob-atool { padding: 6px 12px; border-radius: 8px; font-size: 12px; color: #e4e4e7; background: rgba(255,255,255,.08); }
+.ob-atool[aria-pressed="true"] { background: var(--ob-accent, #e11d48); color: #fff; }
+.ob-annotate-head .ob-btn { background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.25); }
+.ob-annotate-head .ob-btn-primary { background: var(--ob-accent, #e11d48); border-color: var(--ob-accent, #e11d48); color: #fff; }
+.ob-aswatch { width: 22px; height: 22px; border-radius: 50%; }
+.ob-aswatch[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 2px; }
+.ob-annotate-stage { position: relative; display: inline-block; background: #000; border-radius: 6px; overflow: hidden; }
+.ob-annotate-stage img { display: block; max-width: 100%; }
+.ob-annotate-stage canvas { position: absolute; inset: 0; touch-action: none; }
+.ob-text-input { position: absolute; z-index: 5; min-width: 120px; padding: 4px 8px; font: 14px system-ui; background: #fff; color: #18181b; border: 1px solid var(--ob-accent, #e11d48); border-radius: 6px; }
+.ob-crop-box { position: absolute; border: 2px dashed #fff; background: rgba(255,255,255,.15); pointer-events: none; }
+
+.ob-confirm { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2147483002; width: min(360px, 92vw); background: #fff; color: #18181b; border: 1px solid #e4e4e7; border-radius: 14px; padding: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.ob-confirm-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #71717a; }
+.ob-confirm-el { font-family: ui-monospace, monospace; font-size: 12px; color: #18181b; margin-top: 4px; word-break: break-all; }
+.ob-confirm-actions { display: flex; gap: 8px; margin-top: 10px; }
+.ob-confirm-actions .ob-btn { background: #f4f4f5; border-color: #d4d4d8; color: #18181b; }
+.ob-confirm-actions .ob-btn-primary { background: var(--ob-accent, #e11d48); color: #fff; border-color: var(--ob-accent, #e11d48); }
+
+.ob-inspect { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2147483002; padding: 8px 16px; border-radius: 999px; background: #18181b; color: #fcd34d; font-size: 13px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-annotate, .ob-confirm, .ob-inspect { transition: none; }
 }
 `;
 
@@ -1121,6 +1233,7 @@ svg { display: block; }
   var TYPES = ["general", "bug", "feature", "idea", "ux", "content", "other"];
   var SEVERITIES = ["low", "medium", "high", "critical"];
   var ANNOT_COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#38bdf8"];
+  var ANNOT_SIZES = [2, 4, 8];
   var TOOLS = [["pen", "Pen"], ["arrow", "Arrow"], ["box", "Box"], ["text", "Text"]];
   var DRAFT_KEY = "overbug-draft";
   function h(tag, props = {}, ...children) {
@@ -1138,9 +1251,23 @@ svg { display: block; }
   var elLabel = (el) => el ? elementLabel(fingerprint(el)) : "";
   function init(config) {
     const cfg = resolveConfig(config);
+    const S = cfg.strings;
     const consoleCap = cfg.enableConsole ? captureConsole() : null;
     const networkCap = cfg.enableNetwork ? captureNetwork() : null;
-    const runtime = { console: [], errors: [], network: [] };
+    const breadcrumbs = [];
+    const pushBreadcrumb = (type2, label) => {
+      breadcrumbs.push({ type: type2, label, time: Date.now() });
+      if (breadcrumbs.length > 20) breadcrumbs.shift();
+    };
+    const preInitErrors = [];
+    {
+      const pre = globalThis.__overbugPre;
+      if (Array.isArray(pre)) {
+        for (const e of pre) if (e && typeof e.message === "string") preInitErrors.push(e);
+        globalThis.__overbugPre = [];
+      }
+    }
+    const runtime = { console: [], errors: [], network: [], breadcrumbs, preInitErrors };
     const refreshRuntime = () => {
       runtime.console = consoleCap ? consoleCap.entries.slice() : [];
       runtime.errors = consoleCap ? consoleCap.errors.slice() : [];
@@ -1161,11 +1288,11 @@ svg { display: block; }
     let unread = 0;
     let threads = [];
     let busy = false;
-    let annotating = false;
     let inspecting = false;
     let pendingElement = null;
     let clientId = generateClientId();
     let showDetails = false;
+    let labelInput = "";
     const host = document.createElement("div");
     const shadow = host.attachShadow({ mode: "open" });
     const theme = cfg.theme;
@@ -1176,38 +1303,43 @@ svg { display: block; }
     const style = document.createElement("style");
     style.textContent = CSS;
     shadow.append(style);
-    const pill = h("button", { class: "ob-pill", "aria-label": "Report a bug", html: bug });
+    const overlayStyle = document.createElement("style");
+    overlayStyle.dataset.overbug = "overlay";
+    overlayStyle.textContent = OVERLAY_CSS;
+    document.head.append(overlayStyle);
+    const posCls = `pos-${cfg.position}`;
+    const pill = h("button", { class: `ob-pill ${posCls}`, "aria-label": S.reportBug, title: S.reportBug, html: bug });
     const badge = h("span", { class: "ob-badge", style: "display:none" });
     pill.append(badge);
     shadow.append(pill);
-    const panel = h("div", { class: "ob-panel", role: "dialog", "aria-modal": "true", "aria-label": "Feedback" });
+    const panel = h("div", { class: `ob-panel ${posCls}`, role: "dialog", "aria-modal": "true", "aria-label": S.sendFeedback });
     panel.style.display = "none";
     shadow.append(panel);
     document.body.append(host);
     const inspectPill = h("div", { class: "ob-inspect", style: "display:none" }, "Tap or click an element to select it \xB7 Esc to cancel");
     const confirmBox = h("div", { class: "ob-confirm", style: "display:none" });
-    const annotateOverlay = h("div", { class: "ob-annotate", style: "display:none" });
-    const cropOverlay = h("div", { class: "ob-annotate", style: "display:none" });
+    const annotateOverlay = h("div", { class: "ob-annotate", role: "dialog", "aria-modal": "true", "aria-label": "Annotate", style: "display:none" });
     const highlight = document.createElement("div");
     highlight.style.cssText = `position:fixed;pointer-events:none;box-shadow:0 0 0 2px ${theme.accent};background:${theme.accent}14;transition:all .08s ease;display:none;z-index:2147483002;`;
-    document.body.append(inspectPill, confirmBox, annotateOverlay, cropOverlay, highlight);
+    document.body.append(inspectPill, confirmBox, annotateOverlay, highlight);
     const toast = (msg) => {
-      const t = h("div", { class: "ob-inspect" }, msg);
+      const t = h("div", { class: "ob-inspect", role: "status" }, msg);
       document.body.append(t);
       setTimeout(() => t.remove(), 2600);
     };
     const api = (path) => `${cfg.endpoint ?? ""}${path}`;
+    const authHeaders = () => cfg.token ? { "x-overbug-token": cfg.token } : {};
     const loadMine = async () => {
       if (!cfg.endpoint || !cfg.identity.userId || !cfg.threads) return;
       try {
-        const res = await fetch(api(`/api/mine?userId=${encodeURIComponent(cfg.identity.userId)}`));
+        const res = await fetch(api(`/api/mine?userId=${encodeURIComponent(cfg.identity.userId)}`), { headers: authHeaders() });
         if (!res.ok) return;
         const data = await res.json();
         threads = data.threads ?? [];
         unread = data.unread ?? 0;
         badge.style.display = unread > 0 ? "flex" : "none";
         badge.textContent = unread > 99 ? "99+" : String(unread);
-        pill.setAttribute("aria-label", unread > 0 ? `Report a bug, ${unread} unread replies` : "Report a bug");
+        pill.setAttribute("aria-label", unread > 0 ? `${S.reportBug}, ${unread} unread replies` : S.reportBug);
         if (view === "mine") render();
       } catch {
       }
@@ -1215,11 +1347,29 @@ svg { display: block; }
     const markRead = async () => {
       if (!cfg.endpoint || !cfg.identity.userId) return;
       try {
-        await fetch(api(`/api/mine/read?userId=${encodeURIComponent(cfg.identity.userId)}`), { method: "POST" });
+        await fetch(api(`/api/mine/read?userId=${encodeURIComponent(cfg.identity.userId)}`), { method: "POST", headers: authHeaders() });
       } catch {
       }
       unread = 0;
       badge.style.display = "none";
+    };
+    const postReply = async (id, body, done) => {
+      if (!cfg.endpoint) return;
+      try {
+        const res = await fetch(api(`/api/reports/${id}/replies`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({ body, userId: cfg.identity.userId })
+        });
+        if (!res.ok) {
+          toast("Couldn't send reply");
+          return;
+        }
+        done();
+        loadMine();
+      } catch {
+        toast("Couldn't send reply");
+      }
     };
     const saveDraft = () => {
       try {
@@ -1249,12 +1399,11 @@ svg { display: block; }
       busy = true;
       render();
       try {
-        const dataUrl = await screenshotViewport();
+        const dataUrl = cfg.fullPage ? await screenshotPage({ redact: cfg.redact }) : await screenshotViewport({ redact: cfg.redact });
         if (dataUrl) {
           screenshot = dataUrl;
           annotations = [];
-          annotating = true;
-          renderCrop();
+          renderEditor();
         } else {
           toast("Screen capture unavailable");
         }
@@ -1281,8 +1430,8 @@ svg { display: block; }
       inspecting = false;
       inspectPill.style.display = "none";
       setHighlight(null);
-      document.removeEventListener("mousemove", onHover, true);
-      document.removeEventListener("click", onPick, true);
+      document.removeEventListener("pointermove", onHover, true);
+      document.removeEventListener("pointerdown", onPick, true);
       document.removeEventListener("contextmenu", onPick, true);
       document.removeEventListener("keydown", onCancel, true);
     };
@@ -1322,8 +1471,8 @@ svg { display: block; }
       panel.style.display = "none";
       inspecting = true;
       inspectPill.style.display = "block";
-      document.addEventListener("mousemove", onHover, true);
-      document.addEventListener("click", onPick, true);
+      document.addEventListener("pointermove", onHover, true);
+      document.addEventListener("pointerdown", onPick, true);
       document.addEventListener("contextmenu", onPick, true);
       document.addEventListener("keydown", onCancel, true);
     };
@@ -1378,6 +1527,7 @@ svg { display: block; }
         element = null;
         severity = "medium";
         clientId = generateClientId();
+        labelInput = "";
         view = "done";
         render();
         loadMine();
@@ -1395,10 +1545,11 @@ svg { display: block; }
         h(
           "div",
           { class: "ob-head" },
-          h("div", { class: "ob-title" }, view === "mine" ? "My feedback" : "Send feedback"),
+          h("div", { class: "ob-title" }, view === "mine" ? S.myFeedback : S.sendFeedback),
           h("button", { class: "ob-close", "aria-label": "Close", html: x, onclick: () => {
             open = false;
             panel.style.display = "none";
+            pill.focus();
           } })
         )
       );
@@ -1410,12 +1561,12 @@ svg { display: block; }
             h("button", { class: "ob-tab", "aria-selected": view !== "mine" ? "true" : "false", onclick: () => {
               view = "form";
               render();
-            } }, "New feedback"),
+            } }, S.newFeedback),
             h("button", { class: "ob-tab", "aria-selected": view === "mine" ? "true" : "false", onclick: () => {
               view = "mine";
               markRead();
               loadMine();
-            } }, `My feedback${unread > 0 ? ` (${unread})` : ""}`)
+            } }, `${S.myFeedback}${unread > 0 ? ` (${unread})` : ""}`)
           )
         );
       }
@@ -1428,6 +1579,7 @@ svg { display: block; }
         return;
       }
       panel.append(renderForm());
+      panel.append(h("div", { class: "ob-sr-only", role: "status", "aria-live": "polite" }, busy ? S.sending : ""));
       if (window.matchMedia("(pointer: fine)").matches) {
         const ta = panel.querySelector("[data-autofocus]");
         ta?.focus();
@@ -1439,8 +1591,8 @@ svg { display: block; }
         h(
           "div",
           {},
-          h("div", { class: "ob-label" }, "What went wrong?"),
-          h("textarea", { class: "ob-textarea ob-hero", placeholder: "Describe the issue or idea...", maxlength: "5000", "data-autofocus": "1", oninput: (e) => {
+          h("div", { class: "ob-label" }, S.whatWentWrong),
+          h("textarea", { class: "ob-textarea ob-hero", placeholder: S.describePlaceholder, maxlength: "5000", "data-autofocus": "1", oninput: (e) => {
             message = e.target.value;
             saveDraft();
           } }, message)
@@ -1450,14 +1602,20 @@ svg { display: block; }
         h(
           "div",
           { class: "ob-toolbar" },
-          h("button", { class: "ob-tool", html: camera, onclick: capture }, "Screenshot"),
-          h("button", { class: "ob-tool", html: crosshair, onclick: startInspect }, "Pick element"),
-          h("button", { class: "ob-tool", html: paperclip, onclick: () => fileInput.click() }, "Attach")
+          h("button", { class: "ob-tool", html: camera, onclick: capture }, S.screenshot),
+          h("button", { class: "ob-tool", html: crosshair, onclick: startInspect }, S.pickElement),
+          h("button", { class: "ob-tool", html: paperclip, onclick: () => fileInput.click() }, S.attach)
         )
       );
       if (screenshot || element || attachments.length) {
         const cards = h("div", { style: "display:flex;flex-direction:column;gap:8px" });
         if (screenshot) {
+          const actions = [h("button", { class: "ob-link", html: trash, onclick: () => {
+            screenshot = null;
+            annotations = [];
+            render();
+          } }, "Remove")];
+          if (cfg.annotate) actions.unshift(h("button", { class: "ob-link", html: pen, onclick: () => renderEditor() }, S.annotate));
           cards.append(
             h(
               "div",
@@ -1466,20 +1624,8 @@ svg { display: block; }
               h(
                 "div",
                 { style: "flex:1;min-width:0" },
-                h("div", { class: "ob-card-name" }, "Screenshot"),
-                h(
-                  "div",
-                  { class: "ob-card-actions" },
-                  h("button", { class: "ob-link", html: pen, onclick: () => {
-                    annotating = true;
-                    renderAnnotate();
-                  } }, "Annotate"),
-                  h("button", { class: "ob-link", html: trash, onclick: () => {
-                    screenshot = null;
-                    annotations = [];
-                    render();
-                  } }, "Remove")
-                )
+                h("div", { class: "ob-card-name" }, S.screenshot),
+                h("div", { class: "ob-card-actions" }, ...actions)
               )
             )
           );
@@ -1517,76 +1663,102 @@ svg { display: block; }
         }
         body.append(cards);
       }
-      body.append(
-        h(
-          "button",
-          { class: "ob-disclosure", "aria-expanded": showDetails ? "true" : "false", onclick: () => {
-            showDetails = !showDetails;
-            render();
-          } },
-          showDetails ? "Hide details" : "Add details (type, severity, title, labels)"
-        )
-      );
-      if (showDetails) {
+      if (cfg.form) {
         body.append(
           h(
-            "div",
-            {},
-            h("div", { class: "ob-label" }, "Type"),
-            h("div", { class: "ob-chips" }, ...TYPES.map(
-              (t) => h("button", { class: "ob-chip", "aria-pressed": type === t ? "true" : "false", onclick: () => {
-                type = t;
-                saveDraft();
-                render();
-              } }, t)
-            ))
-          ),
-          h(
-            "div",
-            {},
-            h("div", { class: "ob-label" }, "Severity"),
-            h("div", { class: "ob-chips" }, ...SEVERITIES.map(
-              (s) => h("button", { class: "ob-chip", "aria-pressed": severity === s ? "true" : "false", onclick: () => {
-                severity = s;
-                saveDraft();
-                render();
-              } }, s)
-            ))
-          ),
-          h(
-            "div",
-            {},
-            h("div", { class: "ob-label" }, "Title (optional)"),
-            h("input", { class: "ob-input", placeholder: "One-line summary", maxlength: "160", value: title, oninput: (e) => {
-              title = e.target.value;
-              saveDraft();
-            } })
-          ),
-          h(
-            "div",
-            {},
-            h("div", { class: "ob-label" }, "Labels (optional)"),
-            h("div", { class: "ob-chips" }, ...labels.map(
-              (l) => h("span", { class: "ob-chip" }, l, " ", h("button", { class: "ob-remove", "aria-label": `Remove ${l}`, html: x, onclick: () => {
-                labels = labels.filter((x2) => x2 !== l);
-                saveDraft();
-                render();
-              } }))
-            ))
-          ),
-          h(
-            "div",
-            {},
-            h("div", { class: "ob-label" }, "Your email (optional)"),
-            h("input", { class: "ob-input", type: "email", placeholder: "you@example.com", value: email, oninput: (e) => {
-              email = e.target.value;
-              saveDraft();
-            } })
+            "button",
+            { class: "ob-disclosure", "aria-expanded": showDetails ? "true" : "false", onclick: () => {
+              showDetails = !showDetails;
+              render();
+            } },
+            showDetails ? S.hideDetails : S.addDetails
           )
         );
+        if (showDetails) {
+          body.append(
+            h(
+              "div",
+              {},
+              h("div", { class: "ob-label" }, S.type),
+              h("div", { class: "ob-chips" }, ...TYPES.map(
+                (t) => h("button", { class: "ob-chip", "aria-pressed": type === t ? "true" : "false", onclick: () => {
+                  type = t;
+                  saveDraft();
+                  render();
+                } }, t)
+              ))
+            ),
+            h(
+              "div",
+              {},
+              h("div", { class: "ob-label" }, S.severity),
+              h("div", { class: "ob-chips" }, ...SEVERITIES.map(
+                (s) => h("button", { class: "ob-chip", "aria-pressed": severity === s ? "true" : "false", onclick: () => {
+                  severity = s;
+                  saveDraft();
+                  render();
+                } }, s)
+              ))
+            ),
+            h(
+              "div",
+              {},
+              h("div", { class: "ob-label" }, S.title),
+              h("input", { class: "ob-input", placeholder: "One-line summary", maxlength: "160", value: title, oninput: (e) => {
+                title = e.target.value;
+                saveDraft();
+              } })
+            ),
+            h(
+              "div",
+              {},
+              h("div", { class: "ob-label" }, S.labels),
+              h(
+                "div",
+                { class: "ob-chips" },
+                ...labels.map(
+                  (l) => h("span", { class: "ob-chip" }, l, " ", h("button", { class: "ob-remove", "aria-label": `Remove ${l}`, html: x, onclick: () => {
+                    labels = labels.filter((x2) => x2 !== l);
+                    saveDraft();
+                    render();
+                  } }))
+                ),
+                h("input", {
+                  class: "ob-label-add",
+                  type: "text",
+                  placeholder: S.addLabelPlaceholder,
+                  value: labelInput,
+                  oninput: (e) => {
+                    labelInput = e.target.value;
+                  },
+                  onkeydown: (e) => {
+                    if (e.key === "Enter" && labelInput.trim()) {
+                      const v = labelInput.trim();
+                      if (!labels.includes(v)) {
+                        labels = [...labels, v];
+                        saveDraft();
+                      }
+                      labelInput = "";
+                      render();
+                    }
+                  }
+                })
+              )
+            ),
+            h(
+              "div",
+              {},
+              h("div", { class: "ob-label" }, S.email),
+              h("input", { class: "ob-input", type: "email", placeholder: "you@example.com", value: email, oninput: (e) => {
+                email = e.target.value;
+                saveDraft();
+              } })
+            )
+          );
+        }
       }
       body.append(
-        h("button", { class: "ob-submit", disabled: !message.trim() || busy ? "true" : null, html: busy ? spinner : send, onclick: submit }, busy ? "Sending\u2026" : "Send feedback")
+        h("button", { class: "ob-submit", disabled: !message.trim() || busy ? "true" : null, html: busy ? spinner : send, onclick: submit }, busy ? S.sending : S.send)
       );
       return body;
     };
@@ -1594,24 +1766,24 @@ svg { display: block; }
       "div",
       { class: "ob-done" },
       h("div", { class: "ob-done-icon", html: check }),
-      h("div", { class: "ob-done-title" }, "Feedback received"),
-      h("div", { class: "ob-done-sub" }, "You can follow updates and reply from My feedback."),
+      h("div", { class: "ob-done-title" }, S.feedbackReceived),
+      h("div", { class: "ob-done-sub" }, S.followUpdates),
       h(
         "div",
         { class: "ob-done-actions" },
         cfg.threads && cfg.identity.userId ? h("button", { class: "ob-btn", onclick: () => {
           view = "mine";
           loadMine();
-        } }, "View report") : null,
+        } }, S.viewReport) : null,
         h("button", { class: "ob-btn ob-btn-primary", onclick: () => {
           view = "form";
           render();
-        } }, "Send another")
+        } }, S.sendAnother)
       )
     );
     const renderMine = () => {
       if (threads.length === 0) {
-        return h("div", { class: "ob-empty" }, "No feedback yet. Replies from our team will appear here.");
+        return h("div", { class: "ob-empty" }, S.noFeedback);
       }
       const list = h("div", { class: "ob-body", style: "gap:10px" });
       for (const t of threads) {
@@ -1643,126 +1815,100 @@ svg { display: block; }
             h("div", { class: "ob-reply-meta" }, "Support")
           ));
         }
+        const replyInput = h("input", { class: "ob-input", type: "text", placeholder: S.replyPlaceholder });
+        const sendBtn = h("button", { class: "ob-reply-send" }, S.reply);
+        sendBtn.addEventListener("click", () => {
+          const v = replyInput.value.trim();
+          if (!v) return;
+          replyInput.value = "";
+          postReply(t.id, v, () => render());
+        });
+        thread.append(h("div", { class: "ob-reply-box" }, replyInput, sendBtn));
         list.append(thread);
       }
       return list;
     };
-    const renderCrop = () => {
-      cropOverlay.innerHTML = "";
-      cropOverlay.style.display = "flex";
-      const img = new Image();
-      const stage = h("div", { class: "ob-crop-stage" });
-      const box = h("div", { class: "ob-crop-box", style: "display:none" });
-      stage.append(img, box);
-      cropOverlay.append(
-        h(
-          "div",
-          { class: "ob-annotate-head" },
-          h("div", { class: "ob-annotate-title" }, "Crop screenshot"),
-          h(
-            "div",
-            { style: "display:flex;gap:8px" },
-            h("button", { class: "ob-btn", onclick: () => {
-              cropOverlay.style.display = "none";
-              renderAnnotate();
-            } }, "Skip"),
-            h("button", { class: "ob-btn ob-btn-primary", onclick: () => applyCrop() }, "Crop")
-          )
-        ),
-        h("div", { class: "ob-annotate-body" }, stage)
-      );
-      let startX = 0;
-      let startY = 0;
-      let dragging = false;
-      img.onload = () => {
-        const maxW = Math.min(1200, (window.innerWidth || 1024) - 32);
-        const maxH = Math.min(800, (window.innerHeight || 768) - 120);
-        const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
-        img.style.width = `${Math.round(img.naturalWidth * scale)}px`;
-        img.style.height = `${Math.round(img.naturalHeight * scale)}px`;
-        img.dataset.scale = String(scale);
-      };
-      img.src = screenshot ?? "";
-      stage.addEventListener("mousedown", (e) => {
-        const r = stage.getBoundingClientRect();
-        startX = e.clientX - r.left;
-        startY = e.clientY - r.top;
-        dragging = true;
-        box.style.display = "block";
-        box.style.left = `${startX}px`;
-        box.style.top = `${startY}px`;
-        box.style.width = "0px";
-        box.style.height = "0px";
-      });
-      stage.addEventListener("mousemove", (e) => {
-        if (!dragging) return;
-        const r = stage.getBoundingClientRect();
-        const x2 = e.clientX - r.left;
-        const y = e.clientY - r.top;
-        box.style.left = `${Math.min(startX, x2)}px`;
-        box.style.top = `${Math.min(startY, y)}px`;
-        box.style.width = `${Math.abs(x2 - startX)}px`;
-        box.style.height = `${Math.abs(y - startY)}px`;
-      });
-      stage.addEventListener("mouseup", () => {
-        dragging = false;
-      });
-      const applyCrop = () => {
-        const scale = Number(img.dataset.scale || 1);
-        const bx = parseFloat(box.style.left || "0") / scale;
-        const by = parseFloat(box.style.top || "0") / scale;
-        const bw = parseFloat(box.style.width || "0") / scale;
-        const bh = parseFloat(box.style.height || "0") / scale;
-        if (bw < 4 || bh < 4) {
-          cropOverlay.style.display = "none";
-          renderAnnotate();
-          return;
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(bw));
-        canvas.height = Math.max(1, Math.round(bh));
-        const ctx = canvas.getContext("2d");
-        if (ctx) ctx.drawImage(img, bx, by, bw, bh, 0, 0, canvas.width, canvas.height);
-        screenshot = canvas.toDataURL("image/jpeg", 0.85);
-        cropOverlay.style.display = "none";
-        renderAnnotate();
-      };
-    };
-    const renderAnnotate = () => {
+    const renderEditor = () => {
       annotateOverlay.innerHTML = "";
       annotateOverlay.style.display = "flex";
-      const doneBtn = h("button", { class: "ob-btn ob-btn-primary", html: check }, "Done");
+      const doneBtn = h("button", { class: "ob-btn ob-btn-primary", html: check }, S.done);
       annotateOverlay.append(
-        h("div", { class: "ob-annotate-head" }, h("div", { class: "ob-annotate-title" }, "Annotate screenshot"), doneBtn)
+        h("div", { class: "ob-annotate-head" }, h("div", { class: "ob-annotate-title" }, S.annotate), doneBtn)
       );
       const body = h("div", { class: "ob-annotate-body" });
       const tools = h("div", { class: "ob-annotate-tools" });
       const stage = h("div", { class: "ob-annotate-stage" });
       const img = new Image();
       const canvas = document.createElement("canvas");
-      stage.append(img, canvas);
+      const cropBox = h("div", { class: "ob-crop-box", style: "display:none" });
+      stage.append(img, canvas, cropBox);
       body.append(tools, stage);
       annotateOverlay.append(body);
       let annotator = null;
       let tool = "pen";
+      let color = ANNOT_COLORS[0];
+      let size = ANNOT_SIZES[0];
+      let cropMode = false;
+      let cropStart = null;
+      const setColor = (c) => {
+        color = c;
+        annotator?.setColor(c);
+        rebuildTools();
+      };
+      const setSize = (n) => {
+        size = n;
+        annotator?.setSize(n);
+        rebuildTools();
+      };
+      const setTool = (t) => {
+        tool = t;
+        annotator?.setTool(t);
+        cropMode = false;
+        rebuildTools();
+      };
       const rebuildTools = () => {
         tools.innerHTML = "";
         for (const [t, label] of TOOLS) {
-          tools.append(h("button", { class: "ob-atool", "aria-pressed": tool === t ? "true" : "false", onclick: () => {
-            tool = t;
-            annotator?.setTool(t);
-            rebuildTools();
-          } }, label));
+          tools.append(h("button", { class: "ob-atool", "aria-pressed": tool === t && !cropMode ? "true" : "false", onclick: () => setTool(t) }, label));
         }
         for (const c of ANNOT_COLORS) {
-          tools.append(h("button", { class: "ob-acolor", style: `background:${c}`, onclick: () => {
-            rebuildTools();
-          } }));
+          tools.append(h("button", { class: "ob-aswatch", style: `background:${c}`, "aria-label": `Color ${c}`, "aria-pressed": color === c ? "true" : "false", onclick: () => setColor(c) }));
         }
+        for (const n of ANNOT_SIZES) {
+          tools.append(h("button", { class: "ob-atool", "aria-pressed": size === n ? "true" : "false", onclick: () => setSize(n) }, String(n)));
+        }
+        tools.append(h("button", { class: "ob-atool", "aria-pressed": cropMode ? "true" : "false", onclick: () => {
+          cropMode = !cropMode;
+          cropStart = null;
+          cropBox.style.display = "none";
+          rebuildTools();
+        } }, S.crop));
         tools.append(h("button", { class: "ob-atool", onclick: () => annotator?.undo() }, "Undo"));
         tools.append(h("button", { class: "ob-atool", onclick: () => annotator?.clear() }, "Clear"));
       };
       rebuildTools();
+      const inlineText = (p) => new Promise((resolve) => {
+        const input = h("input", { class: "ob-text-input", type: "text", placeholder: "Add text", style: `left:${p.x}px;top:${p.y}px` });
+        stage.append(input);
+        input.focus();
+        let settled = false;
+        const commit = () => {
+          if (settled) return;
+          settled = true;
+          const t = input.value.trim();
+          input.remove();
+          resolve(t);
+        };
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") commit();
+          else if (e.key === "Escape") {
+            settled = true;
+            input.remove();
+            resolve("");
+          }
+        });
+        input.addEventListener("blur", commit);
+      });
       img.onload = () => {
         const maxW = Math.min(1200, (window.innerWidth || 1024) - 32);
         const maxH = Math.min(800, (window.innerHeight || 768) - 120);
@@ -1773,14 +1919,55 @@ svg { display: block; }
         img.style.height = `${hh}px`;
         canvas.style.width = `${w}px`;
         canvas.style.height = `${hh}px`;
-        annotator = createAnnotator(canvas, { requestText: () => window.prompt?.("Annotation label") || "" });
+        stage.dataset.scale = String(scale);
+        annotator = createAnnotator(canvas, { color, size, requestText: inlineText });
         annotator.setTool(tool);
       };
       img.src = screenshot ?? "";
+      const stageRect = () => stage.getBoundingClientRect();
+      stage.addEventListener("mousedown", (e) => {
+        if (!cropMode) return;
+        const r = stageRect();
+        cropStart = { x: e.clientX - r.left, y: e.clientY - r.top };
+        cropBox.style.display = "block";
+        cropBox.style.left = `${cropStart.x}px`;
+        cropBox.style.top = `${cropStart.y}px`;
+        cropBox.style.width = "0px";
+        cropBox.style.height = "0px";
+      });
+      stage.addEventListener("mousemove", (e) => {
+        if (!cropMode || !cropStart) return;
+        const r = stageRect();
+        const x2 = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        cropBox.style.left = `${Math.min(cropStart.x, x2)}px`;
+        cropBox.style.top = `${Math.min(cropStart.y, y)}px`;
+        cropBox.style.width = `${Math.abs(x2 - cropStart.x)}px`;
+        cropBox.style.height = `${Math.abs(y - cropStart.y)}px`;
+      });
+      stage.addEventListener("mouseup", () => {
+        if (!cropMode || !cropStart) return;
+        const scale = Number(stage.dataset.scale || 1);
+        const bx = parseFloat(cropBox.style.left || "0") / scale;
+        const by = parseFloat(cropBox.style.top || "0") / scale;
+        const bw = parseFloat(cropBox.style.width || "0") / scale;
+        const bh = parseFloat(cropBox.style.height || "0") / scale;
+        cropStart = null;
+        cropBox.style.display = "none";
+        cropMode = false;
+        rebuildTools();
+        if (bw < 4 || bh < 4) return;
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(bw));
+        c.height = Math.max(1, Math.round(bh));
+        const ctx = c.getContext("2d");
+        if (ctx) ctx.drawImage(img, bx, by, bw, bh, 0, 0, c.width, c.height);
+        screenshot = c.toDataURL("image/jpeg", 0.85);
+        renderEditor();
+      });
       doneBtn.addEventListener("click", () => {
         annotations = annotator?.strokes() ?? [];
         if (canvas.width) screenshot = canvas.toDataURL("image/jpeg", 0.8);
-        annotating = false;
         annotateOverlay.style.display = "none";
         render();
       });
@@ -1817,29 +2004,62 @@ svg { display: block; }
         )
       );
     };
+    panel.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab") return;
+      const focusables = Array.from(panel.querySelectorAll('button, input, textarea, select, [tabindex]:not([tabindex="-1"])')).filter((el) => !el.hasAttribute("disabled"));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      const el = e.target;
+      if (el) pushBreadcrumb("click", elLabel(el) || el.tagName.toLowerCase());
+    }, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") pushBreadcrumb("keydown", "Enter");
+    }, true);
     pill.addEventListener("click", () => {
       open = !open;
       panel.style.display = open ? "flex" : "none";
       if (open) render();
     });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && open) {
+    const onEscape = (e) => {
+      if (e.key !== "Escape") return;
+      if (open) {
         open = false;
         panel.style.display = "none";
+        pill.focus();
+      } else if (annotateOverlay.style.display === "flex") {
+        annotateOverlay.style.display = "none";
+        open = true;
+        panel.style.display = "flex";
+        render();
       }
-    });
+    };
+    document.addEventListener("keydown", onEscape);
     loadMine();
     return {
       config: cfg,
       captureNow: startInspect,
       destroy: () => {
         host.remove();
+        overlayStyle.remove();
         highlight.remove();
         inspectPill.remove();
         confirmBox.remove();
         annotateOverlay.remove();
-        cropOverlay.remove();
         fileInput.remove();
+        document.removeEventListener("pointermove", onHover, true);
+        document.removeEventListener("pointerdown", onPick, true);
+        document.removeEventListener("contextmenu", onPick, true);
+        document.removeEventListener("keydown", onEscape);
         consoleCap?.stop();
         networkCap?.stop();
       }
