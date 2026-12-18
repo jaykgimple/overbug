@@ -110,6 +110,9 @@ triage them without re-deriving *where* the bug lives:
   per line to a JSONL file: an agent can tail it, parse each line, classify,
   dedupe, and file/route to your tracker. (The admin console is for humans; the
   JSONL and the REST API are the agent's interface.)
+- **A REST API** for programmatic triage: `GET /api/reports` (list),
+  `PATCH /api/reports/:id` (status + comment), `POST /api/reports/:id/replies`
+  (reply). Full reference in [`docs/API.md`](docs/API.md#http-api-rest).
 - **`onReport`** pipes the payload straight into your own pipeline (ticket bot,
   triage queue, vector store) without standing up the receiver.
 

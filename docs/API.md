@@ -73,10 +73,11 @@ import { init } from '@overbug/widget'
 | `init` | `(config: WidgetConfig) => OverbugInstance` - inject the floating pill. `OverbugInstance` = `{ destroy, captureNow, config }`. |
 | `resolveConfig` | `(config: WidgetConfig) => ResolvedConfig` - defaults + validation. |
 | `assembleReport` | captures the fingerprint + screenshot + console/network/snapshot into a `ReportPayload`. |
-| `submitReport` | `(payload, cfg) => Promise<{ id: string }>` - POST to `cfg.endpoint`. |
+| `submitReport` | `(payload, cfg) => Promise<void>` - POSTs to `${cfg.endpoint}/api/reports`; throws on non-2xx. |
 
-`WidgetConfig`: `endpoint`, `mode` (`simple` / `qc`), `identity`, `annotate` (default true),
-`enableScreenshot` (default true), `enableConsole`/`enableNetwork`/`enableSnapshot`, `color`, `label`, `position`.
+`WidgetConfig`: `endpoint` (server base URL) or `onReport` (in-page handler), `mode` (`simple` / `qc`),
+`identity` (`userId` / `email` / `role` / `qc`), `form`, `threads`, `annotate`, `enableScreenshot` /
+`enableConsole` / `enableNetwork` / `enableSnapshot`, `color`, `label`, `position`.
 
 ## @overbug/react - React bindings
 
@@ -97,10 +98,82 @@ import { createServer, createReportHandler, JsonStore } from '@overbug/server'
 
 | Export | Signature / shape |
 | :--- | :--- |
-| `createServer` | `(store: Store, opts?: HandlerOptions) => http.Server` - POST acceptor + escaped admin view. |
-| `createReportHandler` | `(store, opts?) => (req, res) => void` - framework-agnostic handler. |
-| `JsonStore` | `(file: string) => Store` - append-only JSON-lines storage. |
-| `MemoryStore` | in-memory `Store` (via `createServer` defaults). |
+| `createServer` | `(store: Store, opts?: HandlerOptions) => http.Server` - full REST API + kanban console + `/widget.js`. |
+| `createReportHandler` | `(store, opts?) => (req, res) => void` - framework-agnostic handler (same routes). |
+| `JsonStore` | `(file: string) => Store` - append-only JSON-lines storage (durable across restarts). |
 
-`HandlerOptions`: `cors?`, `token?` (shared secret; `Authorization: Bearer` or `x-overbug-token`),
-`rateLimitPerMinute?`. Env via the CLI: `OVERBUG_TOKEN`, `OVERBUG_RATE_LIMIT`, `OVERBUG_CORS`, `OVERBUG_DATA`.
+`Store`: `append(report)` / `list()` / `get(id)` / `update(id, patch)` / `addReply(id, reply)`.
+
+`HandlerOptions`: `cors?`, `token?` (gates POST), `adminToken?` (gates read/triage/reply + console),
+`rateLimitPerMinute?`, `widgetBundle?` (JS served at `/widget.js`). Env via the CLI:
+`OVERBUG_TOKEN`, `OVERBUG_ADMIN_TOKEN`, `OVERBUG_RATE_LIMIT`, `OVERBUG_CORS`, `OVERBUG_DATA`,
+`OVERBUG_WIDGET`, `OVERBUG_PORT`.
+
+## HTTP API (REST)
+
+This is the interface an agent (or any programmatic client) uses to ingest and
+triage reports. The widget calls `POST /api/reports`; an agent calls the rest.
+
+### Auth
+
+- `token` (`OVERBUG_TOKEN`): required on `POST /api/reports` when set. Send
+  `Authorization: Bearer <token>` or `x-overbug-token: <token>`.
+- `adminToken` (`OVERBUG_ADMIN_TOKEN`): required on the read/triage/reply endpoints
+  and the `/admin` console when set. Send `Authorization: Bearer <token>`,
+  `x-overbug-admin-token: <token>`, or `?token=<token>` on the URL.
+
+| Method | Path | Body | Response | Auth |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/reports` | report payload | `201 { id }` | `token` |
+| `GET` | `/api/reports` | - | `200 { reports: StoredReport[] }` | `adminToken` |
+| `GET` | `/api/reports/:id` | - | `200 { report }` | `adminToken` |
+| `PATCH` | `/api/reports/:id` | `{ status?, comment? }` | `200 { report }` | `adminToken` |
+| `POST` | `/api/reports/:id/replies` | `{ body }` | `201 { reply }` | `adminToken` |
+| `GET` | `/api/mine?userId=<id>` | - | `200 { threads: Thread[], unread }` | open |
+| `POST` | `/api/mine/read?userId=<id>` | - | `200 { success: true }` | open |
+
+`status` is one of `open` | `reviewed` | `resolved`. `PATCH` stamps `reviewedAt` /
+`resolvedAt` on transition, and `comment` carries the admin note (surfaced to the
+reporter). `POST /api/reports` is idempotent: resubmitting the same `clientId`
+returns the existing `id` instead of duplicating.
+
+### Examples
+
+```bash
+# submit (what the widget does)
+curl -X POST https://host/api/reports -H 'Content-Type: application/json' \
+  -d '{"version":"0.2.0","type":"bug","message":"Pay button does nothing","clientId":"abc"}'
+
+# list
+curl -H 'x-overbug-admin-token: TOKEN' https://host/api/reports
+
+# triage
+curl -X PATCH -H 'x-overbug-admin-token: TOKEN' -H 'Content-Type: application/json' \
+  -d '{"status":"resolved","comment":"Fixed in v1.4"}' https://host/api/reports/<id>
+
+# reply to the reporter
+curl -X POST -H 'x-overbug-admin-token: TOKEN' -H 'Content-Type: application/json' \
+  -d '{"body":"Thanks, we are on it."}' https://host/api/reports/<id>/replies
+```
+
+### StoredReport shape
+
+```ts
+{
+  id: string                 // sha256(body).slice(0,12), deduped via clientId
+  receivedAt: string          // ISO timestamp
+  payload: ReportPayload      // the untrusted report (fingerprint, console, snapshot, ...)
+  status: 'open' | 'reviewed' | 'resolved'
+  comment: string | null      // admin note (shown to the reporter)
+  reviewedBy: string | null
+  reviewedAt: string | null
+  resolvedAt: string | null
+  lastUserViewedAt: string | null
+  replies: { id, body, authorName, createdAt }[]
+}
+```
+
+### The JSON-lines store (no HTTP)
+
+The server also appends one JSON report per line to its data file, so an agent
+can `tail -f` it and ingest reports with zero API round-trips.
