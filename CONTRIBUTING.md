@@ -34,3 +34,11 @@ Every PR must pass `pnpm typecheck`, `pnpm test`, `pnpm build`, and
 
 Patch and minor updates are handled automatically by Dependabot + auto-merge.
 Major updates are left as `proposed` for deliberate triage.
+
+## Releasing
+
+Cut a release with `./scripts/release.sh vX.Y.Z` (rebuilds the CDN bundle,
+commits, tags, and pushes). The version stamp lives in
+`packages/widget/src/report.ts`, and the `@vX.Y.Z` pins in `README.md`,
+`docs/INSTALL.md`, and `cdn/README.md`; keep them in sync with the tag or the
+CDN pins dangle.

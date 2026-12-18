@@ -10,7 +10,7 @@ opens: comment-first, with screen capture, an element picker, attachments, and a
 from the CDN or vendor it into your own assets.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.2.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.3.0/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://feedback.example.com',   // your Overbug server base URL
@@ -31,7 +31,7 @@ integration; pin the `@vX.Y.Z` tag so a future change never silently changes
 your widget.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.2.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.3.0/cdn/overbug.global.js"></script>
 ```
 
 **B. Self-host (vendor).** Copy the built bundle into your own `public/` and
@@ -63,17 +63,28 @@ filled with sensible defaults.
 | `identity` | `object` | `{}` | Who filed it: `userId`, `email`, `role`, `qc` (host-passthrough; Overbug keeps no user store). |
 | `form` | `boolean` | `true` | Show the full form (type / severity / title / labels / attachments / email). |
 | `threads` | `boolean` | `true` | Show the "My feedback" thread view (needs `endpoint` + `identity.userId`). |
-| `mode` | `'qc' \\| 'simple'` | `'qc'` | Accepted for compatibility; the widget always shows the full form + capture toolbar. |
 | `annotate` | `boolean` | `true` | Allow annotation (pen / arrow / box / text) after a screenshot. |
 | `position` | `'bottom-right' \\| 'bottom-left' \\| 'top-right' \\| 'top-left'` | `'bottom-right'` | Pill corner. |
 | `label` | `string` | `'Report bug'` | Accessible name for the pill (the pill itself shows a bug icon). |
-| `color` | `string` | `'#e11d48'` | Accent color (hex / rgb / hsl; anything else is rejected). |
+| `palette` | `'rose' / 'ocean' / 'forest' / 'amber' / 'violet'` | `'rose'` | Named theme: accent + hover + soft tint + contrast text (see the list below). |
+| `color` | `string` | (none) | Deprecated: a raw accent that overrides `palette` (hover/soft auto-derived). Prefer `palette`. |
 | `enableScreenshot` | `boolean` | `true` | Include a screenshot. Can be `null` on tainted canvases (see Troubleshooting). |
 | `enableConsole` | `boolean` | `true` | Capture recent `console.*` + runtime errors. |
 | `enableNetwork` | `boolean` | `true` | Capture recent fetch/XHR entries with timing. |
 | `enableSnapshot` | `boolean` | `true` | Include a script-stripped DOM snapshot (HTML) for triage. |
 
 \* Exactly one of `endpoint` or `onReport` is required; `init` throws without one.
+
+### 2a. Palettes
+
+`palette` picks one of five themes. Each sets the accent, its hover shade, a
+soft tint, and the text that sits on the accent (all WCAG AA contrast):
+
+- `rose` (default): accent `#e11d48`, hover `#be123c`, soft `#ffe4e6`
+- `ocean`: accent `#0369a1`, hover `#075985`, soft `#e0f2fe`
+- `forest`: accent `#15803d`, hover `#166534`, soft `#dcfce7`
+- `amber`: accent `#f59e0b`, hover `#d97706`, soft `#fef3c7` (dark `#1c1917` contrast text)
+- `violet`: accent `#6d28d9`, hover `#5b21b6`, soft `#ede9fe`
 
 ## 3. Where reports go
 

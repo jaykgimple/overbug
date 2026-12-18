@@ -8,12 +8,13 @@
  */
 
 export { init, type OverbugInstance } from './widget'
-export { resolveConfig, type ResolvedConfig } from './config'
+export { resolveConfig, PALETTES, type ResolvedConfig, type ResolvedTheme } from './config'
 export { assembleReport, submitReport, generateClientId, type BuildInput, type CollectedRuntime, type FormState } from './report'
 export type {
   WidgetConfig,
-  WidgetMode,
   PillPosition,
+  PaletteName,
+  OverbugPalette,
   Identity,
   ReportPayload,
   CaptureSet,

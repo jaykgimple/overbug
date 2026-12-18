@@ -21,6 +21,7 @@ var Overbug = (() => {
   // src/index.ts
   var index_exports = {};
   __export(index_exports, {
+    PALETTES: () => PALETTES,
     assembleReport: () => assembleReport,
     generateClientId: () => generateClientId,
     init: () => init,
@@ -29,32 +30,51 @@ var Overbug = (() => {
   });
 
   // src/config.ts
-  var DEFAULTS = {
-    identity: {},
-    mode: "qc",
-    position: "bottom-right",
-    label: "Report bug",
-    color: "#e11d48",
-    enableScreenshot: true,
-    enableNetwork: true,
-    enableConsole: true,
-    enableSnapshot: true,
-    annotate: true,
-    form: true,
-    threads: true
+  var PALETTES = {
+    rose: { name: "rose", accent: "#e11d48", accentHover: "#be123c", accentSoft: "#ffe4e6", accentContrast: "#ffffff" },
+    ocean: { name: "ocean", accent: "#0369a1", accentHover: "#075985", accentSoft: "#e0f2fe", accentContrast: "#ffffff" },
+    forest: { name: "forest", accent: "#15803d", accentHover: "#166534", accentSoft: "#dcfce7", accentContrast: "#ffffff" },
+    amber: { name: "amber", accent: "#f59e0b", accentHover: "#d97706", accentSoft: "#fef3c7", accentContrast: "#1c1917" },
+    violet: { name: "violet", accent: "#6d28d9", accentHover: "#5b21b6", accentSoft: "#ede9fe", accentContrast: "#ffffff" }
   };
-  var COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\\([^)]*\\)|hsla?\\([^)]*\\))$/;
+  var COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\))$/;
   function sanitizeColor(input, fallback) {
     const v = input.trim();
     return COLOR_RE.test(v) ? v : fallback;
   }
+  function resolveTheme(raw) {
+    if (raw.color != null) {
+      const accent = sanitizeColor(raw.color, PALETTES.rose.accent);
+      return {
+        name: "custom",
+        accent,
+        accentHover: `color-mix(in srgb, ${accent} 85%, black)`,
+        accentSoft: `color-mix(in srgb, ${accent} 12%, white)`,
+        accentContrast: "#ffffff"
+      };
+    }
+    const name = raw.palette && PALETTES[raw.palette] ? raw.palette : "rose";
+    return { ...PALETTES[name] };
+  }
   function resolveConfig(raw) {
-    const cfg = { ...DEFAULTS, ...raw, identity: raw.identity ?? {} };
+    const cfg = {
+      identity: raw.identity ?? {},
+      position: raw.position ?? "bottom-right",
+      label: raw.label?.trim() || "Report bug",
+      theme: resolveTheme(raw),
+      enableScreenshot: raw.enableScreenshot ?? true,
+      enableNetwork: raw.enableNetwork ?? true,
+      enableConsole: raw.enableConsole ?? true,
+      enableSnapshot: raw.enableSnapshot ?? true,
+      annotate: raw.annotate ?? true,
+      form: raw.form ?? true,
+      threads: raw.threads ?? true,
+      endpoint: raw.endpoint,
+      onReport: raw.onReport
+    };
     if (!cfg.endpoint && !cfg.onReport) {
       throw new Error("[overbug] provide `endpoint` (POST URL) or `onReport` (in-page handler)");
     }
-    if (!cfg.label || !cfg.label.trim()) cfg.label = DEFAULTS.label;
-    cfg.color = sanitizeColor(cfg.color, DEFAULTS.color);
     return cfg;
   }
 
@@ -356,7 +376,7 @@ var Overbug = (() => {
       return null;
     }
   }
-  var DEFAULTS2 = { resolveDepth: 8, textMax: 240, classMax: 600, contextMax: 6 };
+  var DEFAULTS = { resolveDepth: 8, textMax: 240, classMax: 600, contextMax: 6 };
   function attr(el, name) {
     return el.getAttribute(name);
   }
@@ -380,7 +400,7 @@ var Overbug = (() => {
     return out;
   }
   function fingerprint(el, opts = {}) {
-    const o = { ...DEFAULTS2, ...opts };
+    const o = { ...DEFAULTS, ...opts };
     const target = isSkippable(el) ? el : resolveTarget(el, { depth: o.resolveDepth });
     return {
       tag: target.tagName.toLowerCase(),
@@ -687,7 +707,7 @@ var Overbug = (() => {
       screenshotNote = "screenshot disabled";
     }
     const payload = {
-      version: "0.2.0",
+      version: "0.3.0",
       meta: cfg.identity,
       page,
       fingerprint: fp,
@@ -911,7 +931,13 @@ var Overbug = (() => {
 
   // src/styles.ts
   var CSS = `
-:host { all: initial; }
+:host {
+  all: initial;
+  --ob-accent: #e11d48;
+  --ob-accent-hover: #be123c;
+  --ob-accent-soft: #ffe4e6;
+  --ob-accent-contrast: #ffffff;
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 button { font: inherit; cursor: pointer; background: none; border: none; color: inherit; }
 input, textarea, select { font: inherit; color: inherit; }
@@ -924,11 +950,11 @@ svg { display: block; }
   position: fixed; bottom: 20px; right: 20px; z-index: 2147483000;
   width: 52px; height: 52px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  color: #fff; background: VAR;
+  color: var(--ob-accent-contrast); background: var(--ob-accent);
   box-shadow: 0 8px 24px rgba(0,0,0,.28);
   transition: transform .15s ease;
 }
-.ob-pill:hover { transform: translateY(-1px); }
+.ob-pill:hover { transform: translateY(-1px); background: var(--ob-accent-hover); }
 .ob-pill:active { transform: translateY(0); }
 .ob-pill svg { width: 24px; height: 24px; }
 .ob-badge {
@@ -968,7 +994,7 @@ svg { display: block; }
   padding: 8px 12px; font-size: 13px; font-weight: 500; color: #71717a;
   border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
 }
-.ob-tab[aria-selected="true"] { color: VAR; border-bottom-color: VAR; }
+.ob-tab[aria-selected="true"] { color: var(--ob-accent); border-bottom-color: var(--ob-accent); }
 
 .ob-body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 
@@ -978,16 +1004,16 @@ svg { display: block; }
   padding: 6px 12px; border-radius: 999px; font-size: 12px; color: #52525b;
   background: #f4f4f5; border: 1px solid transparent;
 }
-.ob-chip[aria-pressed="true"] { background: VAR; color: #fff; }
+.ob-chip[aria-pressed="true"] { background: var(--ob-accent); color: var(--ob-accent-contrast); }
 
 .ob-input, .ob-textarea {
   width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #d4d4d8;
   background: #fff; font-size: 16px; outline: none;
 }
-.ob-input:focus, .ob-textarea:focus { border-color: VAR; box-shadow: 0 0 0 3px color-mix(in srgb, VAR 20%, transparent); }
+.ob-input:focus, .ob-textarea:focus { border-color: var(--ob-accent); box-shadow: 0 0 0 3px var(--ob-accent-soft); }
 .ob-textarea { resize: none; min-height: 88px; }
 .ob-hero { min-height: 96px; font-size: 15px; }
-.ob-disclosure { align-self: flex-start; font-size: 12px; font-weight: 500; color: VAR; padding: 2px 0; }
+.ob-disclosure { align-self: flex-start; font-size: 12px; font-weight: 500; color: var(--ob-accent); padding: 2px 0; }
 .ob-disclosure:hover { text-decoration: underline; }
 
 .ob-toolbar { display: flex; gap: 8px; }
@@ -1005,16 +1031,17 @@ svg { display: block; }
 .ob-card-name { font-size: 12px; font-weight: 500; color: #3f3f46; }
 .ob-card-sub { font-size: 11px; color: #71717a; word-break: break-all; }
 .ob-card-actions { display: flex; gap: 10px; margin-top: 4px; }
-.ob-link { font-size: 12px; color: VAR; }
+.ob-link { font-size: 12px; color: var(--ob-accent); }
 .ob-link:hover { text-decoration: underline; }
 .ob-remove { padding: 4px; border-radius: 6px; color: #a1a1aa; }
 .ob-remove:hover { background: #f4f4f5; color: #52525b; }
 .ob-remove svg { width: 14px; height: 14px; }
 
 .ob-submit {
-  width: 100%; padding: 12px; border-radius: 12px; background: VAR; color: #fff;
+  width: 100%; padding: 12px; border-radius: 12px; background: var(--ob-accent); color: var(--ob-accent-contrast);
   font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;
 }
+.ob-submit:not(:disabled):hover { background: var(--ob-accent-hover); }
 .ob-submit:disabled { opacity: .5; cursor: default; }
 .ob-submit svg { width: 16px; height: 16px; }
 .ob-error { font-size: 12px; color: #dc2626; }
@@ -1028,7 +1055,8 @@ svg { display: block; }
   padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 500;
   border: 1px solid #d4d4d8; background: #fff; color: #3f3f46;
 }
-.ob-btn-primary { background: VAR; color: #fff; border-color: VAR; }
+.ob-btn-primary { background: var(--ob-accent); color: var(--ob-accent-contrast); border-color: var(--ob-accent); }
+.ob-btn-primary:hover { background: var(--ob-accent-hover); border-color: var(--ob-accent-hover); }
 
 /* Threads */
 .ob-thread { padding: 12px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fafafa; }
@@ -1047,7 +1075,7 @@ svg { display: block; }
 .ob-annotate-body { flex: 1; overflow: auto; padding: 0 16px 16px; }
 .ob-annotate-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
 .ob-atool { padding: 6px 12px; border-radius: 8px; font-size: 12px; color: #e4e4e7; background: rgba(255,255,255,.08); }
-.ob-atool[aria-pressed="true"] { background: VAR; color: #fff; }
+.ob-atool[aria-pressed="true"] { background: var(--ob-accent); color: var(--ob-accent-contrast); }
 .ob-acolor { width: 20px; height: 20px; border-radius: 50%; }
 .ob-acolor[aria-pressed="true"] { outline: 2px solid #fff; }
 .ob-annotate-stage { position: relative; display: inline-block; background: #000; border-radius: 6px; overflow: hidden; }
@@ -1136,8 +1164,13 @@ svg { display: block; }
     let showDetails = false;
     const host = document.createElement("div");
     const shadow = host.attachShadow({ mode: "open" });
+    const theme = cfg.theme;
+    host.style.setProperty("--ob-accent", theme.accent);
+    host.style.setProperty("--ob-accent-hover", theme.accentHover);
+    host.style.setProperty("--ob-accent-soft", theme.accentSoft);
+    host.style.setProperty("--ob-accent-contrast", theme.accentContrast);
     const style = document.createElement("style");
-    style.textContent = CSS.split("VAR").join(cfg.color);
+    style.textContent = CSS;
     shadow.append(style);
     const pill = h("button", { class: "ob-pill", "aria-label": "Report a bug", html: bug });
     const badge = h("span", { class: "ob-badge", style: "display:none" });
@@ -1152,7 +1185,7 @@ svg { display: block; }
     const annotateOverlay = h("div", { class: "ob-annotate", style: "display:none" });
     const cropOverlay = h("div", { class: "ob-annotate", style: "display:none" });
     const highlight = document.createElement("div");
-    highlight.style.cssText = `position:fixed;pointer-events:none;box-shadow:0 0 0 2px ${cfg.color};background:${cfg.color}14;transition:all .08s ease;display:none;z-index:2147483002;`;
+    highlight.style.cssText = `position:fixed;pointer-events:none;box-shadow:0 0 0 2px ${theme.accent};background:${theme.accent}14;transition:all .08s ease;display:none;z-index:2147483002;`;
     document.body.append(inspectPill, confirmBox, annotateOverlay, cropOverlay, highlight);
     const toast = (msg) => {
       const t = h("div", { class: "ob-inspect" }, msg);

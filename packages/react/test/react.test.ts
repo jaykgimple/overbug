@@ -34,7 +34,7 @@ describe('useOverbug', () => {
   })
 
   it('passes the config through to init', () => {
-    const config = { endpoint: '/x', mode: 'simple' as const }
+    const config = { endpoint: '/x' }
     renderHook(() => useOverbug(config))
     expect(init).toHaveBeenCalledWith(config)
   })

@@ -32,7 +32,7 @@ export interface FormState {
 
 export interface BuildInput {
   cfg: ResolvedConfig
-  /** The element the user selected, or null to capture the whole page (simple mode). */
+  /** The element the user selected, or null to capture the whole page. */
   el: Element | null
   runtime: CollectedRuntime
   form: FormState
@@ -60,7 +60,7 @@ export async function assembleReport(input: BuildInput): Promise<ReportPayload> 
   }
 
   const payload: ReportPayload = {
-    version: '0.2.0',
+    version: '0.3.0',
     meta: cfg.identity,
     page,
     fingerprint: fp,

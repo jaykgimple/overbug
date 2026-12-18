@@ -75,9 +75,11 @@ import { init } from '@overbug/widget'
 | `assembleReport` | captures the fingerprint + screenshot + console/network/snapshot into a `ReportPayload`. |
 | `submitReport` | `(payload, cfg) => Promise<void>` - POSTs to `${cfg.endpoint}/api/reports`; throws on non-2xx. |
 
-`WidgetConfig`: `endpoint` (server base URL) or `onReport` (in-page handler), `mode` (`simple` / `qc`),
+`WidgetConfig`: `endpoint` (server base URL) or `onReport` (in-page handler),
 `identity` (`userId` / `email` / `role` / `qc`), `form`, `threads`, `annotate`, `enableScreenshot` /
-`enableConsole` / `enableNetwork` / `enableSnapshot`, `color`, `label`, `position`.
+`enableConsole` / `enableNetwork` / `enableSnapshot`, `palette` (one of `rose` /
+`ocean` / `forest` / `amber` / `violet`), `color` (deprecated raw accent override),
+`label`, `position`.
 
 ## @overbug/react - React bindings
 

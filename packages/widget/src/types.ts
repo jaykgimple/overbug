@@ -13,8 +13,20 @@ export interface Identity {
   qc?: boolean
 }
 
-export type WidgetMode = 'simple' | 'qc'
 export type PillPosition = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left'
+
+/** Named color themes. Each resolves to the four tokens in `OverbugPalette`. */
+export type PaletteName = 'rose' | 'ocean' | 'forest' | 'amber' | 'violet'
+
+/** A resolved color theme: the accent plus its hover shade, a soft tint, and the
+ *  text/icon color that sits on the accent. Accent vs contrast holds WCAG AA. */
+export interface OverbugPalette {
+  name: PaletteName
+  accent: string
+  accentHover: string
+  accentSoft: string
+  accentContrast: string
+}
 
 /** Feedback classification. Mirrors the shared taxonomy across Overbug's apps. */
 export type FeedbackType = 'general' | 'bug' | 'feature' | 'idea' | 'ux' | 'content' | 'other'
@@ -35,8 +47,6 @@ export interface WidgetConfig {
   endpoint?: string
   /** Alternative to endpoint: handle the payload in-page. */
   onReport?: (payload: ReportPayload) => void
-  /** 'qc' = select an element, annotate, submit. 'simple' = capture page, submit now. */
-  mode?: WidgetMode
   position?: PillPosition
   label?: string
   /** Which capture modules to include. Screenshot can be null on tainted canvas. */
@@ -44,9 +54,11 @@ export interface WidgetConfig {
   enableNetwork?: boolean
   enableConsole?: boolean
   enableSnapshot?: boolean
-  /** Allow annotation before submit (qc mode). */
+  /** Allow annotation before submit. */
   annotate?: boolean
-  /** Accent color for the pill + highlight. */
+  /** Named palette: 'rose' | 'ocean' | 'forest' | 'amber' | 'violet'. Default 'rose'. */
+  palette?: PaletteName
+  /** @deprecated Raw accent override. If set it wins over `palette` (hover/soft are derived, contrast stays white). */
   color?: string
   /** Show the full form (type/severity/title/labels/attachments/email). Default true. */
   form?: boolean

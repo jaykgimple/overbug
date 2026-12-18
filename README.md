@@ -122,7 +122,7 @@ on with zero round-trips.
 ## The library is one script tag
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.2.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.3.0/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://feedback.example.com',   // your Overbug server
@@ -145,7 +145,7 @@ it two ways:
 The monorepo's scoped packages (`@overbug/core`, `@overbug/widget`, ...) are
 internal to the repo; external adoption goes through the bundle.
 
-For the complete setup walkthrough (modes, configuration, the self-host
+For the complete setup walkthrough (configuration, the self-host
 receiver, React integration, the report payload, security notes, and
 troubleshooting), see [`docs/INSTALL.md`](docs/INSTALL.md). The per-package API
 reference is in [`docs/API.md`](docs/API.md).

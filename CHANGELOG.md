@@ -3,6 +3,25 @@
 All notable changes to Overbug, hand-maintained (SemVer). Overbug is not published
 to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 
+## 0.3.0 (2026-12-18) - color palettes
+
+- **Palettes.** New `palette` option with five themes: `rose` (default), `ocean`,
+  `forest`, `amber`, `violet`. Each sets the accent, its hover shade, a soft tint,
+  and the WCAG-AA contrast text that sits on the accent (amber uses a dark text).
+  Theming now runs on CSS custom properties instead of a `VAR` placeholder, and
+  the pill / submit / primary-button gain hover shades.
+- **`mode` removed.** The vestigial `mode` (`simple` / `qc`) option is gone: the
+  widget always shows the full form + capture toolbar.
+- **`color` deprecated.** Kept as a backward-compatible escape hatch (a raw accent
+  that wins over `palette`, with hover/soft derived via `color-mix`). Prefer `palette`.
+- **Release script.** `./scripts/release.sh vX.Y.Z` rebuilds the CDN bundle,
+  commits, tags, and pushes.
+
+### Breaking changes
+
+- `mode` is removed from `WidgetConfig` (it was a no-op).
+- `ResolvedConfig.color` is now `ResolvedConfig.theme` (a `ResolvedTheme`).
+
 ## 0.2.0 (2026-12-17) - the complete feedback product
 
 Overbug grows from a capture library into a full self-hostable feedback product.

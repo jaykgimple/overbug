@@ -76,8 +76,13 @@ export function init(config: WidgetConfig): OverbugInstance {
   // --- shadow DOM ---
   const host = document.createElement('div')
   const shadow = host.attachShadow({ mode: 'open' })
+  const theme = cfg.theme
+  host.style.setProperty('--ob-accent', theme.accent)
+  host.style.setProperty('--ob-accent-hover', theme.accentHover)
+  host.style.setProperty('--ob-accent-soft', theme.accentSoft)
+  host.style.setProperty('--ob-accent-contrast', theme.accentContrast)
   const style = document.createElement('style')
-  style.textContent = CSS.split('VAR').join(cfg.color)
+  style.textContent = CSS
   shadow.append(style)
 
   const pill = h('button', { class: 'ob-pill', 'aria-label': 'Report a bug', html: I.bug })
@@ -96,7 +101,7 @@ export function init(config: WidgetConfig): OverbugInstance {
   const annotateOverlay = h('div', { class: 'ob-annotate', style: 'display:none' })
   const cropOverlay = h('div', { class: 'ob-annotate', style: 'display:none' })
   const highlight = document.createElement('div')
-  highlight.style.cssText = `position:fixed;pointer-events:none;box-shadow:0 0 0 2px ${cfg.color};background:${cfg.color}14;transition:all .08s ease;display:none;z-index:2147483002;`
+  highlight.style.cssText = `position:fixed;pointer-events:none;box-shadow:0 0 0 2px ${theme.accent};background:${theme.accent}14;transition:all .08s ease;display:none;z-index:2147483002;`
   document.body.append(inspectPill, confirmBox, annotateOverlay, cropOverlay, highlight)
 
   const toast = (msg: string) => {
