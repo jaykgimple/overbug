@@ -3,6 +3,17 @@
 All notable changes to Overbug, hand-maintained (SemVer). Overbug is not published
 to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 
+## 0.4.0 (2026-12-18) - version stamp + update helper
+
+- **`Overbug.version`.** The bundle now exposes its release version as
+  `Overbug.version` (a plain string), so a self-hosted install can report what
+  it is running and the update helper can detect it.
+- **Update helper.** A standalone, optional `update/` directory with
+  `update.sh` updates a self-hosted bundle to the latest release (detect ->
+  fetch -> verify -> replace, with a `.bak`). It is completely separate from
+  the widget and server; delete `update/` to remove the capability.
+- **Docs.** README + INSTALL document the update path and how to remove it.
+
 ## 0.3.0 (2026-12-18) - color palettes
 
 - **Palettes.** New `palette` option with five themes: `rose` (default), `ocean`,

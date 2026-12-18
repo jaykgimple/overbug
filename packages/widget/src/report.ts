@@ -9,6 +9,7 @@ import type { ConsoleEntry, NetworkEntry } from '@overbug/capture'
 import type { Stroke } from '@overbug/annotate'
 import type { ReportPayload, FeedbackType, Severity, Attachment } from './types'
 import type { ResolvedConfig } from './config'
+import { VERSION } from './version'
 
 export interface CollectedRuntime {
   console: ConsoleEntry[]
@@ -60,7 +61,7 @@ export async function assembleReport(input: BuildInput): Promise<ReportPayload> 
   }
 
   const payload: ReportPayload = {
-    version: '0.3.0',
+    version: VERSION,
     meta: cfg.identity,
     page,
     fingerprint: fp,

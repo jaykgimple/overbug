@@ -122,7 +122,7 @@ on with zero round-trips.
 ## The library is one script tag
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.3.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.4.0/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://feedback.example.com',   // your Overbug server
@@ -149,6 +149,22 @@ For the complete setup walkthrough (configuration, the self-host
 receiver, React integration, the report payload, security notes, and
 troubleshooting), see [`docs/INSTALL.md`](docs/INSTALL.md). The per-package API
 reference is in [`docs/API.md`](docs/API.md).
+
+## Updating an existing install
+
+Overbug ships a small, optional update helper that brings a self-hosted bundle
+up to the latest release:
+
+```bash
+./update/update.sh /path/to/your-app/public/overbug.global.js
+```
+
+It detects the installed version, fetches the latest release, verifies it, and
+replaces the file (keeping a `.bak`). The helper is completely separate from
+the widget and server: an org that does not want the update capability can
+delete the `update/` directory and Overbug keeps working unchanged. See
+[`update/README.md`](update/README.md) and
+[`docs/INSTALL.md`](docs/INSTALL.md#12-updating-an-existing-install).
 
 ## Packages
 
@@ -234,7 +250,7 @@ Environment:
 
 ```ts
 {
-  version: '0.2.0',
+  version: '0.4.0',
   meta: { userId, email, role, qc },
   page: { url, referrer, userAgent, viewport, lang, timezone, timestamp },
   fingerprint: { tag, id, className, role, ariaLabel, text, selector, selectorFallbacks, component, context, resolved },

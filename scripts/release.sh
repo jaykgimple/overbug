@@ -40,7 +40,7 @@ git push --tags
 cat <<EOF
 
 Released $TAG. Finish by:
-  1. bumping the report payload version stamp in packages/widget/src/report.ts if needed
+  1. bumping the version stamp in packages/widget/src/version.ts if needed
   2. updating the @$TAG pins in README.md, docs/INSTALL.md, and cdn/README.md
   3. adding a CHANGELOG entry
 EOF

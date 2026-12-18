@@ -10,7 +10,7 @@ opens: comment-first, with screen capture, an element picker, attachments, and a
 from the CDN or vendor it into your own assets.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.3.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.4.0/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://feedback.example.com',   // your Overbug server base URL
@@ -31,7 +31,7 @@ integration; pin the `@vX.Y.Z` tag so a future change never silently changes
 your widget.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.3.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.4.0/cdn/overbug.global.js"></script>
 ```
 
 **B. Self-host (vendor).** Copy the built bundle into your own `public/` and
@@ -212,7 +212,7 @@ A report is `POST`ed as JSON to `${endpoint}/api/reports`. Shape:
 
 ```json
 {
-  "version": "0.2.0",
+  "version": "0.4.0",
   "meta": { "userId": "u_123", "email": "tester@example.com" },
   "page": { "url": "...", "referrer": "...", "viewport": {}, "userAgent": "...", "timezone": "..." },
   "fingerprint": { "tag": "button", "id": "cta", "selector": "button#cta" } | null,
@@ -271,6 +271,50 @@ To confirm a report flows, any passed step proves the pipeline:
 3. Click the pill, type a comment, optionally screenshot or pick an element, submit.
 4. `GET http://localhost:8787/api/reports` lists the report; the file has one JSON
    line per report; `http://localhost:8787/admin` opens the triage console.
+
+## 12. Updating an existing install
+
+A self-hosted bundle is a single file, so updating it is replacing that file
+with the latest release. Overbug ships a small, optional helper that does this
+safely:
+
+```bash
+./update/update.sh /path/to/your-app/public/overbug.global.js
+```
+
+What it does:
+
+1. Detects the installed version from the version stamp in the bundle.
+2. Resolves the latest Overbug release tag from GitHub.
+3. If a newer version exists, downloads the bundle from jsDelivr, verifies its
+   version, and replaces the installed file, keeping a `.bak` of the old one.
+
+Requirements: `bash`, `curl`, `git`, and network access to `github.com` and
+`cdn.jsdelivr.net`.
+
+### Removing the update capability
+
+The update helper is completely separate from the widget and server. An org
+that does not want it can remove it entirely:
+
+```bash
+rm -rf update/
+```
+
+That is the whole removal. The widget and server are unaffected. The only trace
+left in a running install is the `Overbug.version` string, which is a plain
+version stamp (used for support and debugging), not an update mechanism: it
+does not fetch, write, or phone home.
+
+### Checking the installed version
+
+Any install can report its version at runtime:
+
+```js
+console.log(Overbug.version) // e.g. "0.4.0"
+```
+
+The same version is stamped into every report's `version` field.
 
 ## Further reading
 
