@@ -81,7 +81,7 @@ describe('assembleReport', () => {
       form: form(),
     })) as ReportPayload
 
-    expect(payload.version).toBe('0.5.0')
+    expect(payload.version).toBe('0.5.1')
     expect(payload.fingerprint?.tag).toBe('button')
     expect(payload.fingerprint?.id).toBe('cta')
     expect(payload.page.url).toBeTypeOf('string')

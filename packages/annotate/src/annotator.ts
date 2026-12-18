@@ -70,6 +70,9 @@ export function createAnnotator(canvas: HTMLCanvasElement, opts: AnnotatorOption
     if (e.button !== 0 && e.pointerType === 'mouse') return
     const p = localPoint(e)
     if (tool === 'text') {
+      // Stop the browser's default mousedown focus-snatch, which would blur the
+      // inline text input the moment requestText focuses it.
+      e.preventDefault()
       const label = opts.requestText
         ? Promise.resolve(opts.requestText(p)).then((t) => {
             if (t) {

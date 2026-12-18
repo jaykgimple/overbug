@@ -74,7 +74,7 @@ import { init } from '@overbug/widget'
 | `resolveConfig` | `(config: WidgetConfig) => ResolvedConfig` - defaults + validation. |
 | `assembleReport` | captures the fingerprint + screenshot + console/network/snapshot into a `ReportPayload`. |
 | `submitReport` | `(payload, cfg) => Promise<void>` - POSTs to `${cfg.endpoint}/api/reports`; throws on non-2xx. |
-| `version` | `string` - the release version (e.g. `"0.5.0"`), exposed as `Overbug.version`. |
+| `version` | `string` - the release version (e.g. `"0.5.1"`), exposed as `Overbug.version`. |
 
 `WidgetConfig`: `endpoint` (server base URL) or `onReport` (in-page handler),
 `identity` (`userId` / `email` / `role` / `qc`), `form`, `threads`, `annotate`, `enableScreenshot` /
@@ -148,7 +148,7 @@ returns the existing `id` instead of duplicating.
 ```bash
 # submit (what the widget does)
 curl -X POST https://host/api/reports -H 'Content-Type: application/json' \
-  -d '{"version":"0.5.0","type":"bug","message":"Pay button does nothing","clientId":"abc"}'
+  -d '{"version":"0.5.1","type":"bug","message":"Pay button does nothing","clientId":"abc"}'
 
 # list
 curl -H 'x-overbug-admin-token: TOKEN' https://host/api/reports

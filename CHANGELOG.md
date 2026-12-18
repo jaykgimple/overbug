@@ -3,6 +3,14 @@
 All notable changes to Overbug, hand-maintained (SemVer). Overbug is not published
 to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 
+## 0.5.1 (2026-12-18) - fix text annotation
+
+- **Fixed:** the annotation text tool did not accept input. The inline text
+  field was created on the canvas click, but the browser's default mousedown
+  focus-snatch blurred it immediately, so the field committed empty and the text
+  never rendered. The annotator now `preventDefault()`s the text-tool pointer
+  down, so the field keeps focus and accepts typing.
+
 ## 0.5.0 (2026-12-18) - the design-bar pass
 
 A full pass against a fresh design critique. Several shipped-but-dead features

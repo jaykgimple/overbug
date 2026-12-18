@@ -10,7 +10,7 @@ opens: comment-first, with screen capture, an element picker, attachments, and a
 from the CDN or vendor it into your own assets.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.1/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://feedback.example.com',   // your Overbug server base URL
@@ -31,7 +31,7 @@ integration; pin the `@vX.Y.Z` tag so a future change never silently changes
 your widget.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.1/cdn/overbug.global.js"></script>
 ```
 
 **B. Self-host (vendor).** Copy the built bundle into your own `public/` and
@@ -212,7 +212,7 @@ A report is `POST`ed as JSON to `${endpoint}/api/reports`. Shape:
 
 ```json
 {
-  "version": "0.5.0",
+  "version": "0.5.1",
   "meta": { "userId": "u_123", "email": "tester@example.com" },
   "page": { "url": "...", "referrer": "...", "viewport": {}, "userAgent": "...", "timezone": "..." },
   "fingerprint": { "tag": "button", "id": "cta", "selector": "button#cta" } | null,
@@ -311,7 +311,7 @@ does not fetch, write, or phone home.
 Any install can report its version at runtime:
 
 ```js
-console.log(Overbug.version) // e.g. "0.5.0"
+console.log(Overbug.version) // e.g. "0.5.1"
 ```
 
 The same version is stamped into every report's `version` field.
