@@ -173,6 +173,8 @@ with a capture toolbar (screenshot, element picker, attachments).
 
 Five accent palettes are built in; pick one with `palette`:
 
+![Overbug color palettes: rose, ocean, forest, amber, violet](assets/palettes.png)
+
 | Palette | Accent | Hover | Soft |
 | --- | --- | --- | --- |
 | `rose` (default) | `#e11d48` | `#be123c` | `#ffe4e6` |
