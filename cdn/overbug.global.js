@@ -22,6 +22,7 @@ var Overbug = (() => {
   var index_exports = {};
   __export(index_exports, {
     assembleReport: () => assembleReport,
+    generateClientId: () => generateClientId,
     init: () => init,
     resolveConfig: () => resolveConfig,
     submitReport: () => submitReport
@@ -38,9 +39,11 @@ var Overbug = (() => {
     enableNetwork: true,
     enableConsole: true,
     enableSnapshot: true,
-    annotate: true
+    annotate: true,
+    form: true,
+    threads: true
   };
-  var COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\))$/;
+  var COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\\([^)]*\\)|hsla?\\([^)]*\\))$/;
   function sanitizeColor(input, fallback) {
     const v = input.trim();
     return COLOR_RE.test(v) ? v : fallback;
@@ -398,6 +401,12 @@ var Overbug = (() => {
       resolved: target !== el
     };
   }
+  function elementLabel(f) {
+    const cls = f.className ? classes({ getAttribute: () => f.className })[0] : null;
+    const key = f.component || f.id ? f.component ? f.component : `#${f.id}` : cls ? `.${cls}` : f.tag;
+    const label = (f.ariaLabel || f.text).slice(0, 60);
+    return label ? `${key} "${label}"` : key;
+  }
 
   // ../capture/dist/index.js
   function viewport() {
@@ -644,13 +653,13 @@ var Overbug = (() => {
         img.onload = () => {
           try {
             const w = Math.max(1, Math.min(vw, img.naturalWidth - sx));
-            const h = Math.max(1, Math.min(vh, img.naturalHeight - sy));
+            const h2 = Math.max(1, Math.min(vh, img.naturalHeight - sy));
             const canvas = document.createElement("canvas");
             canvas.width = w;
-            canvas.height = h;
+            canvas.height = h2;
             const ctx = canvas.getContext("2d");
             if (!ctx) return resolve(null);
-            ctx.drawImage(img, sx, sy, w, h, 0, 0, w, h);
+            ctx.drawImage(img, sx, sy, w, h2, 0, 0, w, h2);
             resolve(canvas.toDataURL("image/png"));
           } catch {
             resolve(null);
@@ -664,21 +673,21 @@ var Overbug = (() => {
 
   // src/report.ts
   async function assembleReport(input) {
-    const { cfg, el, runtime } = input;
+    const { cfg, el, runtime, form } = input;
     const page = pageInfo();
     const fp = el ? fingerprint(el) : null;
-    let screenshot = null;
+    let screenshot = form.screenshot;
     let screenshotNote = null;
-    if (cfg.enableScreenshot) {
+    if (cfg.enableScreenshot && !screenshot) {
       screenshot = el ? await screenshotNode(el) : await screenshotPage();
       if (screenshot === null) {
         screenshotNote = "screenshot unavailable: tainted canvas (cross-origin images/fonts or canvas content) or render failure";
       }
-    } else {
+    } else if (!cfg.enableScreenshot) {
       screenshotNote = "screenshot disabled";
     }
     const payload = {
-      version: "0.1.0",
+      version: "0.2.0",
       meta: cfg.identity,
       page,
       fingerprint: fp,
@@ -688,7 +697,15 @@ var Overbug = (() => {
       console: cfg.enableConsole ? runtime.console : [],
       errors: cfg.enableConsole ? runtime.errors : [],
       snapshot: cfg.enableSnapshot ? domSnapshot(document.body, { stripScripts: true, stripEventHandlers: true }) : null,
-      annotations: []
+      annotations: form.annotations,
+      type: form.type,
+      severity: form.severity,
+      title: form.title,
+      message: form.message,
+      labels: form.labels,
+      email: form.email,
+      attachments: form.attachments,
+      clientId: form.clientId
     };
     input.stopConsole?.();
     input.stopNetwork?.();
@@ -700,11 +717,17 @@ var Overbug = (() => {
       return;
     }
     if (!cfg.endpoint) return;
-    await fetch(cfg.endpoint, {
+    const res = await fetch(`${cfg.endpoint}/api/reports`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
+    if (!res.ok) throw new Error(`report rejected: ${res.status}`);
+  }
+  function generateClientId() {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
   // ../annotate/dist/index.js
@@ -746,20 +769,20 @@ var Overbug = (() => {
         break;
       }
       case "box": {
-        const x = Math.min(a.x, b.x);
+        const x2 = Math.min(a.x, b.x);
         const y = Math.min(a.y, b.y);
         const w = Math.abs(b.x - a.x);
-        const h = Math.abs(b.y - a.y);
-        ctx.strokeRect(x, y, w, h);
+        const h2 = Math.abs(b.y - a.y);
+        ctx.strokeRect(x2, y, w, h2);
         break;
       }
       case "ellipse": {
-        const x = Math.min(a.x, b.x);
+        const x2 = Math.min(a.x, b.x);
         const y = Math.min(a.y, b.y);
         const w = Math.abs(b.x - a.x);
-        const h = Math.abs(b.y - a.y);
+        const h2 = Math.abs(b.y - a.y);
         ctx.beginPath();
-        ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+        ctx.ellipse(x2 + w / 2, y + h2 / 2, w / 2, h2 / 2, 0, 0, Math.PI * 2);
         ctx.stroke();
         break;
       }
@@ -788,9 +811,9 @@ var Overbug = (() => {
       const span = canvas.parentElement ?? document.body;
       const rect = span.getBoundingClientRect();
       const w = Math.max(1, Math.floor(canvas.clientWidth || rect.width || canvas.width));
-      const h = Math.max(1, Math.floor(canvas.clientHeight || rect.height || canvas.height));
+      const h2 = Math.max(1, Math.floor(canvas.clientHeight || rect.height || canvas.height));
       canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+      canvas.height = Math.round(h2 * dpr);
       if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     function redraw() {
@@ -886,22 +909,201 @@ var Overbug = (() => {
     };
   }
 
-  // src/widget.ts
-  var Z_INDEX = "2147483000";
-  var PILL_CSS = `
-  :host { all: initial; }
-  button {
-    font-family: system-ui, -apple-system, sans-serif;
-    font-size: 14px; font-weight: 600;
-    color: #fff; background: VAR;
-    border: none; border-radius: 999px;
-    padding: 10px 16px; cursor: pointer;
-    box-shadow: 0 4px 14px rgba(0,0,0,.28);
-    transition: transform .1s ease;
+  // src/styles.ts
+  var CSS = `
+:host { all: initial; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+button { font: inherit; cursor: pointer; background: none; border: none; color: inherit; }
+input, textarea, select { font: inherit; color: inherit; }
+svg { display: block; }
+
+.ob-root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #18181b; }
+
+/* Floating trigger */
+.ob-pill {
+  position: fixed; bottom: 20px; right: 20px; z-index: 2147483000;
+  width: 52px; height: 52px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; background: VAR;
+  box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  transition: transform .15s ease;
+}
+.ob-pill:hover { transform: translateY(-1px); }
+.ob-pill:active { transform: translateY(0); }
+.ob-pill svg { width: 24px; height: 24px; }
+.ob-badge {
+  position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px;
+  padding: 0 5px; border-radius: 9px; background: #ef4444; color: #fff;
+  font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  border: 2px solid #fff;
+}
+
+/* Panel: bottom sheet on mobile, floating on desktop */
+.ob-panel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483001;
+  max-height: 90dvh; width: 100%;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: #fff; border: 1px solid #e4e4e7; border-radius: 18px 18px 0 0;
+  box-shadow: 0 -8px 40px rgba(0,0,0,.18);
+}
+@media (min-width: 640px) {
+  .ob-panel {
+    left: auto; right: 20px; bottom: 84px; width: 400px; max-width: 92vw;
+    max-height: 85vh; border-radius: 18px;
+    box-shadow: 0 12px 48px rgba(0,0,0,.22);
   }
-  button:hover { transform: translateY(-1px); }
-  button:active { transform: translateY(0); }
+}
+.ob-handle { display: flex; justify-content: center; padding-top: 8px; }
+.ob-handle div { width: 40px; height: 4px; border-radius: 2px; background: #d4d4d8; }
+@media (min-width: 640px) { .ob-handle { display: none; } }
+
+.ob-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 0; }
+.ob-title { font-size: 15px; font-weight: 600; }
+.ob-close { padding: 4px; border-radius: 6px; color: #71717a; }
+.ob-close:hover { background: #f4f4f5; }
+.ob-close svg { width: 16px; height: 16px; }
+
+.ob-tabs { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid #e4e4e7; }
+.ob-tab {
+  padding: 8px 12px; font-size: 13px; font-weight: 500; color: #71717a;
+  border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
+}
+.ob-tab[aria-selected="true"] { color: VAR; border-bottom-color: VAR; }
+
+.ob-body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+.ob-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #71717a; margin-bottom: 6px; }
+.ob-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ob-chip {
+  padding: 6px 12px; border-radius: 999px; font-size: 12px; color: #52525b;
+  background: #f4f4f5; border: 1px solid transparent;
+}
+.ob-chip[aria-pressed="true"] { background: VAR; color: #fff; }
+
+.ob-input, .ob-textarea {
+  width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #d4d4d8;
+  background: #fff; font-size: 16px; outline: none;
+}
+.ob-input:focus, .ob-textarea:focus { border-color: VAR; box-shadow: 0 0 0 3px color-mix(in srgb, VAR 20%, transparent); }
+.ob-textarea { resize: none; min-height: 88px; }
+.ob-hero { min-height: 96px; font-size: 15px; }
+.ob-disclosure { align-self: flex-start; font-size: 12px; font-weight: 500; color: VAR; padding: 2px 0; }
+.ob-disclosure:hover { text-decoration: underline; }
+
+.ob-toolbar { display: flex; gap: 8px; }
+.ob-tool {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 10px; border-radius: 10px; border: 1px solid #d4d4d8; background: #fafafa;
+  font-size: 12px; font-weight: 500; color: #3f3f46;
+}
+.ob-tool:hover { background: #f4f4f5; }
+.ob-tool:disabled { opacity: .5; cursor: default; }
+.ob-tool svg { width: 15px; height: 15px; }
+
+.ob-card { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fafafa; }
+.ob-card img { width: 72px; height: 44px; object-fit: cover; border-radius: 6px; }
+.ob-card-name { font-size: 12px; font-weight: 500; color: #3f3f46; }
+.ob-card-sub { font-size: 11px; color: #71717a; word-break: break-all; }
+.ob-card-actions { display: flex; gap: 10px; margin-top: 4px; }
+.ob-link { font-size: 12px; color: VAR; }
+.ob-link:hover { text-decoration: underline; }
+.ob-remove { padding: 4px; border-radius: 6px; color: #a1a1aa; }
+.ob-remove:hover { background: #f4f4f5; color: #52525b; }
+.ob-remove svg { width: 14px; height: 14px; }
+
+.ob-submit {
+  width: 100%; padding: 12px; border-radius: 12px; background: VAR; color: #fff;
+  font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.ob-submit:disabled { opacity: .5; cursor: default; }
+.ob-submit svg { width: 16px; height: 16px; }
+.ob-error { font-size: 12px; color: #dc2626; }
+
+.ob-done { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; text-align: center; }
+.ob-done-icon { width: 40px; height: 40px; color: #16a34a; }
+.ob-done-title { font-size: 15px; font-weight: 600; }
+.ob-done-sub { font-size: 12px; color: #71717a; }
+.ob-done-actions { display: flex; gap: 8px; margin-top: 8px; }
+.ob-btn {
+  padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 500;
+  border: 1px solid #d4d4d8; background: #fff; color: #3f3f46;
+}
+.ob-btn-primary { background: VAR; color: #fff; border-color: VAR; }
+
+/* Threads */
+.ob-thread { padding: 12px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fafafa; }
+.ob-thread-msg { font-size: 13px; color: #18181b; }
+.ob-thread-meta { font-size: 11px; color: #71717a; margin: 4px 0 8px; }
+.ob-pill-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 600; text-transform: uppercase; }
+.ob-reply { padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid #e4e4e7; margin-top: 6px; }
+.ob-reply-body { font-size: 12px; color: #3f3f46; }
+.ob-reply-meta { font-size: 10px; color: #a1a1aa; margin-top: 2px; }
+.ob-empty { text-align: center; padding: 32px 16px; color: #71717a; font-size: 13px; }
+
+/* Full-screen annotation */
+.ob-annotate { position: fixed; inset: 0; z-index: 2147483002; background: rgba(0,0,0,.92); display: flex; flex-direction: column; }
+.ob-annotate-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; color: #fff; }
+.ob-annotate-title { font-size: 14px; font-weight: 500; }
+.ob-annotate-body { flex: 1; overflow: auto; padding: 0 16px 16px; }
+.ob-annotate-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.ob-atool { padding: 6px 12px; border-radius: 8px; font-size: 12px; color: #e4e4e7; background: rgba(255,255,255,.08); }
+.ob-atool[aria-pressed="true"] { background: VAR; color: #fff; }
+.ob-acolor { width: 20px; height: 20px; border-radius: 50%; }
+.ob-acolor[aria-pressed="true"] { outline: 2px solid #fff; }
+.ob-annotate-stage { position: relative; display: inline-block; background: #000; border-radius: 6px; overflow: hidden; }
+.ob-annotate-stage canvas { position: absolute; inset: 0; touch-action: none; }
+.ob-crop-stage { position: relative; display: inline-block; }
+.ob-crop-stage img { display: block; max-width: 100%; }
+.ob-crop-box { position: absolute; border: 2px dashed #fff; background: rgba(255,255,255,.15); pointer-events: none; }
+
+/* Element pick confirm */
+.ob-confirm { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2147483002; width: min(360px, 92vw); background: #fff; border: 1px solid #e4e4e7; border-radius: 14px; padding: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.ob-confirm-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #71717a; }
+.ob-confirm-el { font-family: ui-monospace, monospace; font-size: 12px; color: #18181b; margin-top: 4px; word-break: break-all; }
+.ob-confirm-actions { display: flex; gap: 8px; margin-top: 10px; }
+
+/* Inspect pill */
+.ob-inspect { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2147483002; padding: 8px 16px; border-radius: 999px; background: #18181b; color: #fcd34d; font-size: 13px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+
+.ob-spin { animation: ob-spin 1s linear infinite; }
+@keyframes ob-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ob-pill, .ob-panel { transition: none; }
+  .ob-spin { animation: none; }
+}
 `;
+
+  // src/icons.ts
+  var bug = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>`;
+  var camera = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h2l1.5-2h7L17 5h2a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>`;
+  var crosshair = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`;
+  var paperclip = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7-7l8.5-8.5a3.5 3.5 0 0 1 5 5L10.5 18a2 2 0 0 1-3-3l8-8"/></svg>`;
+  var check = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>`;
+  var x = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
+  var trash = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14"/></svg>`;
+  var pen = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>`;
+  var spinner = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="ob-spin"><path d="M12 2a10 10 0 0 1 10 10"/></svg>`;
+  var send = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>`;
+
+  // src/widget.ts
+  var TYPES = ["general", "bug", "feature", "idea", "ux", "content", "other"];
+  var SEVERITIES = ["low", "medium", "high", "critical"];
+  var ANNOT_COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#38bdf8"];
+  var TOOLS = [["pen", "Pen"], ["arrow", "Arrow"], ["box", "Box"], ["text", "Text"]];
+  var DRAFT_KEY = "overbug-draft";
+  function h(tag, props = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") el.className = v;
+      else if (k === "html") el.innerHTML = v;
+      else if (k === "value") el.value = v;
+      else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+      else if (v !== null && v !== void 0) el.setAttribute(k, String(v));
+    }
+    for (const c of children) if (c !== null && c !== void 0) el.append(c);
+    return el;
+  }
+  var elLabel = (el) => el ? elementLabel(fingerprint(el)) : "";
   function init(config) {
     const cfg = resolveConfig(config);
     const consoleCap = cfg.enableConsole ? captureConsole() : null;
@@ -912,18 +1114,120 @@ var Overbug = (() => {
       runtime.errors = consoleCap ? consoleCap.errors.slice() : [];
       runtime.network = networkCap ? networkCap.entries.slice() : [];
     };
+    let open = false;
+    let view = "form";
+    let type = "bug";
+    let severity = "medium";
+    let title = "";
+    let message = "";
+    let email = cfg.identity.email ?? "";
+    let labels = [];
+    let attachments = [];
+    let screenshot = null;
+    let annotations = [];
+    let element = null;
+    let unread = 0;
+    let threads = [];
+    let busy = false;
+    let annotating = false;
+    let inspecting = false;
+    let pendingElement = null;
+    let clientId = generateClientId();
+    let showDetails = false;
     const host = document.createElement("div");
-    host.style.cssText = `position:fixed;${positionToCss(cfg.position)}z-index:${Z_INDEX};`;
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = PILL_CSS.replace("VAR", cfg.color);
-    const btn = document.createElement("button");
-    btn.textContent = cfg.label;
-    shadow.append(style, btn);
+    style.textContent = CSS.split("VAR").join(cfg.color);
+    shadow.append(style);
+    const pill = h("button", { class: "ob-pill", "aria-label": "Report a bug", html: bug });
+    const badge = h("span", { class: "ob-badge", style: "display:none" });
+    pill.append(badge);
+    shadow.append(pill);
+    const panel = h("div", { class: "ob-panel", role: "dialog", "aria-modal": "true", "aria-label": "Feedback" });
+    panel.style.display = "none";
+    shadow.append(panel);
+    document.body.append(host);
+    const inspectPill = h("div", { class: "ob-inspect", style: "display:none" }, "Tap or click an element to select it \xB7 Esc to cancel");
+    const confirmBox = h("div", { class: "ob-confirm", style: "display:none" });
+    const annotateOverlay = h("div", { class: "ob-annotate", style: "display:none" });
+    const cropOverlay = h("div", { class: "ob-annotate", style: "display:none" });
     const highlight = document.createElement("div");
-    highlight.style.cssText = `position:fixed;pointer-events:none;box-shadow:0 0 0 2px ${cfg.color};background:${cfg.color}14;transition:all .08s ease;display:none;z-index:${Z_INDEX};`;
-    document.body.appendChild(highlight);
-    let armed = false;
+    highlight.style.cssText = `position:fixed;pointer-events:none;box-shadow:0 0 0 2px ${cfg.color};background:${cfg.color}14;transition:all .08s ease;display:none;z-index:2147483002;`;
+    document.body.append(inspectPill, confirmBox, annotateOverlay, cropOverlay, highlight);
+    const toast = (msg) => {
+      const t = h("div", { class: "ob-inspect" }, msg);
+      document.body.append(t);
+      setTimeout(() => t.remove(), 2600);
+    };
+    const api = (path) => `${cfg.endpoint ?? ""}${path}`;
+    const loadMine = async () => {
+      if (!cfg.endpoint || !cfg.identity.userId || !cfg.threads) return;
+      try {
+        const res = await fetch(api(`/api/mine?userId=${encodeURIComponent(cfg.identity.userId)}`));
+        if (!res.ok) return;
+        const data = await res.json();
+        threads = data.threads ?? [];
+        unread = data.unread ?? 0;
+        badge.style.display = unread > 0 ? "flex" : "none";
+        badge.textContent = unread > 99 ? "99+" : String(unread);
+        pill.setAttribute("aria-label", unread > 0 ? `Report a bug, ${unread} unread replies` : "Report a bug");
+        if (view === "mine") render();
+      } catch {
+      }
+    };
+    const markRead = async () => {
+      if (!cfg.endpoint || !cfg.identity.userId) return;
+      try {
+        await fetch(api(`/api/mine/read?userId=${encodeURIComponent(cfg.identity.userId)}`), { method: "POST" });
+      } catch {
+      }
+      unread = 0;
+      badge.style.display = "none";
+    };
+    const saveDraft = () => {
+      try {
+        const d = { type, severity, title, message, labels, email };
+        if (message.trim() || title.trim() || labels.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+        else localStorage.removeItem(DRAFT_KEY);
+      } catch {
+      }
+    };
+    const restoreDraft = () => {
+      try {
+        const raw = localStorage.getItem(DRAFT_KEY);
+        if (!raw) return;
+        const d = JSON.parse(raw);
+        if (d.message) message = d.message;
+        if (d.title) title = d.title;
+        if (d.type) type = d.type;
+        if (d.severity) severity = d.severity;
+        if (Array.isArray(d.labels)) labels = d.labels;
+        if (d.email) email = d.email;
+      } catch {
+      }
+    };
+    restoreDraft();
+    const capture = async () => {
+      if (busy) return;
+      busy = true;
+      render();
+      try {
+        const dataUrl = await screenshotViewport();
+        if (dataUrl) {
+          screenshot = dataUrl;
+          annotations = [];
+          annotating = true;
+          renderCrop();
+        } else {
+          toast("Screen capture unavailable");
+        }
+      } catch {
+        toast("Screen capture failed");
+      } finally {
+        busy = false;
+        render();
+      }
+    };
     const setHighlight = (el) => {
       if (!el) {
         highlight.style.display = "none";
@@ -936,164 +1240,573 @@ var Overbug = (() => {
       highlight.style.width = `${r.width}px`;
       highlight.style.height = `${r.height}px`;
     };
-    const finish = (el) => {
-      if (armed) {
-        armed = false;
-        document.removeEventListener("mousemove", onMove);
-        document.removeEventListener("click", onClick, true);
-      }
+    const stopInspect = () => {
+      inspecting = false;
+      inspectPill.style.display = "none";
       setHighlight(null);
-      refreshRuntime();
-      void submit(el);
+      document.removeEventListener("mousemove", onHover, true);
+      document.removeEventListener("click", onPick, true);
+      document.removeEventListener("contextmenu", onPick, true);
+      document.removeEventListener("keydown", onCancel, true);
     };
-    const openAnnotator = (screenshot) => new Promise((resolve) => {
-      const Z = "2147483001";
-      const toolbarBtn = (text, onClick2) => {
-        const b = document.createElement("button");
-        b.textContent = text;
-        b.style.cssText = "font-family:system-ui;font-size:13px;padding:6px 11px;border-radius:6px;border:1px solid #ccc;background:#fff;cursor:pointer;";
-        b.addEventListener("click", onClick2);
-        return b;
-      };
-      const overlay = document.createElement("div");
-      overlay.style.cssText = `position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:${Z};display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;`;
-      const stage = document.createElement("div");
-      stage.style.cssText = "position:relative;display:inline-block;background:#fff;box-shadow:0 8px 40px rgba(0,0,0,.4);border-radius:4px;overflow:hidden;";
-      const img = new Image();
-      img.style.cssText = "display:block;";
-      const canvas = document.createElement("canvas");
-      canvas.style.cssText = "position:absolute;inset:0;touch-action:none;";
-      stage.append(img, canvas);
-      let annotator = null;
-      img.onload = () => {
-        const maxW = Math.min(900, (window.innerWidth || 1024) - 48);
-        const maxH = Math.min(640, (window.innerHeight || 768) - 180);
-        const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
-        const w = Math.max(1, Math.round(img.naturalWidth * scale));
-        const h = Math.max(1, Math.round(img.naturalHeight * scale));
-        img.style.width = `${w}px`;
-        img.style.height = `${h}px`;
-        canvas.style.width = `${w}px`;
-        canvas.style.height = `${h}px`;
-        annotator = createAnnotator(canvas, {
-          requestText: () => window.prompt?.("Annotation label") || ""
-        });
-      };
-      img.src = screenshot;
-      const bar = document.createElement("div");
-      bar.style.cssText = "display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;";
-      bar.append(
-        toolbarBtn("Pen", () => annotator?.setTool("pen")),
-        toolbarBtn("Arrow", () => annotator?.setTool("arrow")),
-        toolbarBtn("Box", () => annotator?.setTool("box")),
-        toolbarBtn("Text", () => annotator?.setTool("text")),
-        toolbarBtn("Undo", () => annotator?.undo()),
-        toolbarBtn("Clear", () => annotator?.clear())
-      );
-      const actions = document.createElement("div");
-      actions.style.cssText = "display:flex;gap:10px;margin-top:10px;";
-      const submitBtn = toolbarBtn("Submit report", () => {
-        overlay.remove();
-        resolve({ submitted: true, strokes: annotator?.strokes() ?? [] });
-      });
-      submitBtn.style.background = cfg.color;
-      submitBtn.style.color = "#fff";
-      submitBtn.style.borderColor = cfg.color;
-      const cancelBtn = toolbarBtn("Cancel", () => {
-        overlay.remove();
-        resolve({ submitted: false, strokes: [] });
-      });
-      actions.append(submitBtn, cancelBtn);
-      overlay.append(bar, stage, actions);
-      document.body.appendChild(overlay);
-    });
-    async function submit(el) {
-      let payload;
-      try {
-        payload = await assembleReport({
-          cfg,
-          el,
-          runtime,
-          stopConsole: consoleCap?.stop,
-          stopNetwork: networkCap?.stop
-        });
-      } catch {
+    const onHover = (e) => {
+      const raw = e.target;
+      if (!raw || raw.nodeType !== 1) return;
+      if (raw.closest(".ob-pill, .ob-panel, .ob-inspect, .ob-confirm, .ob-annotate, [data-overbug-ignore]")) {
+        setHighlight(null);
         return;
       }
-      if (cfg.annotate) {
-        const annotateImg = await screenshotViewport() ?? payload.screenshot;
-        if (annotateImg) {
-          const { submitted, strokes } = await openAnnotator(annotateImg);
-          if (!submitted) {
-            toast("Report cancelled");
-            return;
-          }
-          payload.annotations = strokes;
-        }
+      if (raw === document.body || raw === document.documentElement) {
+        setHighlight(null);
+        return;
       }
-      try {
-        await submitReport(payload, cfg);
-        toast("Report sent");
-      } catch {
-        toast("Could not send report");
-      }
-    }
-    const onMove = (e) => setHighlight(e.target instanceof Element ? e.target : null);
-    const onClick = (e) => {
-      if (!armed) return;
+      setHighlight(raw);
+    };
+    const onPick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const el = e.target instanceof Element ? e.target : null;
-      finish(el);
+      const raw = e.target;
+      if (!raw || raw.nodeType !== 1) return;
+      if (raw.closest(".ob-pill, .ob-panel, .ob-inspect, .ob-confirm, .ob-annotate, [data-overbug-ignore]")) return;
+      stopInspect();
+      pendingElement = raw;
+      renderConfirm();
     };
-    const arm = () => {
-      if (cfg.mode === "simple") {
-        finish(null);
+    const onCancel = (e) => {
+      if (e.key === "Escape") {
+        stopInspect();
+        open = true;
+        panel.style.display = "flex";
+        render();
+      }
+    };
+    const startInspect = () => {
+      open = false;
+      panel.style.display = "none";
+      inspecting = true;
+      inspectPill.style.display = "block";
+      document.addEventListener("mousemove", onHover, true);
+      document.addEventListener("click", onPick, true);
+      document.addEventListener("contextmenu", onPick, true);
+      document.addEventListener("keydown", onCancel, true);
+    };
+    const fileInput = h("input", { type: "file", multiple: "true", accept: "image/*,.pdf,.txt,.doc,.docx,.md", style: "display:none" });
+    document.body.append(fileInput);
+    fileInput.addEventListener("change", () => {
+      const files = fileInput.files;
+      if (!files) return;
+      for (const file of Array.from(files).slice(0, Math.max(0, 3 - attachments.length))) {
+        if (file.size > 26e5) continue;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = typeof reader.result === "string" ? reader.result : "";
+          if (!dataUrl || !dataUrl.startsWith("data:")) return;
+          attachments = [...attachments, { name: file.name, mime: file.type || "application/octet-stream", size: file.size, dataUrl }];
+          render();
+        };
+        reader.readAsDataURL(file);
+      }
+      fileInput.value = "";
+    });
+    const submit = async () => {
+      if (!message.trim() || busy) return;
+      busy = true;
+      render();
+      try {
+        refreshRuntime();
+        const form = {
+          type,
+          severity,
+          title: title.trim() || null,
+          message: message.trim(),
+          labels,
+          email: email.trim() || null,
+          attachments,
+          screenshot,
+          annotations,
+          clientId
+        };
+        const payload = await assembleReport({ cfg, el: element, runtime, form, stopConsole: consoleCap?.stop, stopNetwork: networkCap?.stop });
+        await submitReport(payload, cfg);
+        try {
+          localStorage.removeItem(DRAFT_KEY);
+        } catch {
+        }
+        title = "";
+        message = "";
+        labels = [];
+        attachments = [];
+        screenshot = null;
+        annotations = [];
+        element = null;
+        severity = "medium";
+        clientId = generateClientId();
+        view = "done";
+        render();
+        loadMine();
+      } catch {
+        toast("Couldn't send feedback. Your draft is saved.");
+      } finally {
+        busy = false;
+        render();
+      }
+    };
+    const render = () => {
+      panel.innerHTML = "";
+      panel.append(
+        h("div", { class: "ob-handle" }, h("div")),
+        h(
+          "div",
+          { class: "ob-head" },
+          h("div", { class: "ob-title" }, view === "mine" ? "My feedback" : "Send feedback"),
+          h("button", { class: "ob-close", "aria-label": "Close", html: x, onclick: () => {
+            open = false;
+            panel.style.display = "none";
+          } })
+        )
+      );
+      if (cfg.threads && cfg.identity.userId) {
+        panel.append(
+          h(
+            "div",
+            { class: "ob-tabs" },
+            h("button", { class: "ob-tab", "aria-selected": view !== "mine" ? "true" : "false", onclick: () => {
+              view = "form";
+              render();
+            } }, "New feedback"),
+            h("button", { class: "ob-tab", "aria-selected": view === "mine" ? "true" : "false", onclick: () => {
+              view = "mine";
+              markRead();
+              loadMine();
+            } }, `My feedback${unread > 0 ? ` (${unread})` : ""}`)
+          )
+        );
+      }
+      if (view === "mine") {
+        panel.append(renderMine());
         return;
       }
-      armed = true;
-      document.addEventListener("mousemove", onMove);
-      document.addEventListener("click", onClick, true);
-      toast("Click the element you want to report");
+      if (view === "done") {
+        panel.append(renderDone());
+        return;
+      }
+      panel.append(renderForm());
+      if (window.matchMedia("(pointer: fine)").matches) {
+        const ta = panel.querySelector("[data-autofocus]");
+        ta?.focus();
+      }
     };
-    if (cfg.mode === "simple") {
-      btn.addEventListener("click", () => finish(null));
-    } else {
-      btn.addEventListener("click", arm);
-    }
-    const toast = (msg) => {
-      const t = document.createElement("div");
-      t.textContent = msg;
-      t.style.cssText = "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:" + Z_INDEX + ";background:#111;color:#fff;padding:10px 18px;border-radius:8px;font-family:system-ui;font-size:14px;opacity:.95;";
-      document.body.appendChild(t);
-      setTimeout(() => t.remove(), 2600);
+    const renderForm = () => {
+      const body = h("div", { class: "ob-body" });
+      body.append(
+        h(
+          "div",
+          {},
+          h("div", { class: "ob-label" }, "What went wrong?"),
+          h("textarea", { class: "ob-textarea ob-hero", placeholder: "Describe the issue or idea...", maxlength: "5000", "data-autofocus": "1", oninput: (e) => {
+            message = e.target.value;
+            saveDraft();
+          } }, message)
+        )
+      );
+      body.append(
+        h(
+          "div",
+          { class: "ob-toolbar" },
+          h("button", { class: "ob-tool", html: camera, onclick: capture }, "Screenshot"),
+          h("button", { class: "ob-tool", html: crosshair, onclick: startInspect }, "Pick element"),
+          h("button", { class: "ob-tool", html: paperclip, onclick: () => fileInput.click() }, "Attach")
+        )
+      );
+      if (screenshot || element || attachments.length) {
+        const cards = h("div", { style: "display:flex;flex-direction:column;gap:8px" });
+        if (screenshot) {
+          cards.append(
+            h(
+              "div",
+              { class: "ob-card" },
+              h("img", { src: screenshot, alt: "Captured screenshot" }),
+              h(
+                "div",
+                { style: "flex:1;min-width:0" },
+                h("div", { class: "ob-card-name" }, "Screenshot"),
+                h(
+                  "div",
+                  { class: "ob-card-actions" },
+                  h("button", { class: "ob-link", html: pen, onclick: () => {
+                    annotating = true;
+                    renderAnnotate();
+                  } }, "Annotate"),
+                  h("button", { class: "ob-link", html: trash, onclick: () => {
+                    screenshot = null;
+                    annotations = [];
+                    render();
+                  } }, "Remove")
+                )
+              )
+            )
+          );
+        }
+        if (element) {
+          cards.append(
+            h(
+              "div",
+              { class: "ob-card" },
+              h(
+                "div",
+                { style: "flex:1;min-width:0" },
+                h("div", { class: "ob-card-name" }, "Element"),
+                h("div", { class: "ob-card-sub" }, elLabel(element))
+              ),
+              h("button", { class: "ob-remove", "aria-label": "Remove element", html: trash, onclick: () => {
+                element = null;
+                render();
+              } })
+            )
+          );
+        }
+        for (const a of attachments) {
+          cards.append(
+            h(
+              "div",
+              { class: "ob-card" },
+              h("div", { style: "flex:1;min-width:0" }, h("div", { class: "ob-card-name" }, a.name)),
+              h("button", { class: "ob-remove", "aria-label": `Remove ${a.name}`, html: trash, onclick: () => {
+                attachments = attachments.filter((x2) => x2 !== a);
+                render();
+              } })
+            )
+          );
+        }
+        body.append(cards);
+      }
+      body.append(
+        h(
+          "button",
+          { class: "ob-disclosure", "aria-expanded": showDetails ? "true" : "false", onclick: () => {
+            showDetails = !showDetails;
+            render();
+          } },
+          showDetails ? "Hide details" : "Add details (type, severity, title, labels)"
+        )
+      );
+      if (showDetails) {
+        body.append(
+          h(
+            "div",
+            {},
+            h("div", { class: "ob-label" }, "Type"),
+            h("div", { class: "ob-chips" }, ...TYPES.map(
+              (t) => h("button", { class: "ob-chip", "aria-pressed": type === t ? "true" : "false", onclick: () => {
+                type = t;
+                saveDraft();
+                render();
+              } }, t)
+            ))
+          ),
+          h(
+            "div",
+            {},
+            h("div", { class: "ob-label" }, "Severity"),
+            h("div", { class: "ob-chips" }, ...SEVERITIES.map(
+              (s) => h("button", { class: "ob-chip", "aria-pressed": severity === s ? "true" : "false", onclick: () => {
+                severity = s;
+                saveDraft();
+                render();
+              } }, s)
+            ))
+          ),
+          h(
+            "div",
+            {},
+            h("div", { class: "ob-label" }, "Title (optional)"),
+            h("input", { class: "ob-input", placeholder: "One-line summary", maxlength: "160", value: title, oninput: (e) => {
+              title = e.target.value;
+              saveDraft();
+            } })
+          ),
+          h(
+            "div",
+            {},
+            h("div", { class: "ob-label" }, "Labels (optional)"),
+            h("div", { class: "ob-chips" }, ...labels.map(
+              (l) => h("span", { class: "ob-chip" }, l, " ", h("button", { class: "ob-remove", "aria-label": `Remove ${l}`, html: x, onclick: () => {
+                labels = labels.filter((x2) => x2 !== l);
+                saveDraft();
+                render();
+              } }))
+            ))
+          ),
+          h(
+            "div",
+            {},
+            h("div", { class: "ob-label" }, "Your email (optional)"),
+            h("input", { class: "ob-input", type: "email", placeholder: "you@example.com", value: email, oninput: (e) => {
+              email = e.target.value;
+              saveDraft();
+            } })
+          )
+        );
+      }
+      body.append(
+        h("button", { class: "ob-submit", disabled: !message.trim() || busy ? "true" : null, html: busy ? spinner : send, onclick: submit }, busy ? "Sending\u2026" : "Send feedback")
+      );
+      return body;
     };
-    document.body.appendChild(host);
+    const renderDone = () => h(
+      "div",
+      { class: "ob-done" },
+      h("div", { class: "ob-done-icon", html: check }),
+      h("div", { class: "ob-done-title" }, "Feedback received"),
+      h("div", { class: "ob-done-sub" }, "You can follow updates and reply from My feedback."),
+      h(
+        "div",
+        { class: "ob-done-actions" },
+        cfg.threads && cfg.identity.userId ? h("button", { class: "ob-btn", onclick: () => {
+          view = "mine";
+          loadMine();
+        } }, "View report") : null,
+        h("button", { class: "ob-btn ob-btn-primary", onclick: () => {
+          view = "form";
+          render();
+        } }, "Send another")
+      )
+    );
+    const renderMine = () => {
+      if (threads.length === 0) {
+        return h("div", { class: "ob-empty" }, "No feedback yet. Replies from our team will appear here.");
+      }
+      const list = h("div", { class: "ob-body", style: "gap:10px" });
+      for (const t of threads) {
+        const statusColor = t.status === "resolved" ? "#16a34a" : t.status === "reviewed" ? "#2563eb" : "#d97706";
+        const thread = h(
+          "div",
+          { class: "ob-thread" },
+          h("div", { class: "ob-thread-msg" }, t.message),
+          h(
+            "div",
+            { class: "ob-thread-meta" },
+            h("span", { class: "ob-pill-status", style: `color:${statusColor};background:${statusColor}1a` }, t.status),
+            ` ${t.type} \xB7 ${new Date(t.createdAt).toLocaleDateString()}`
+          )
+        );
+        for (const r of t.replies) {
+          thread.append(h(
+            "div",
+            { class: "ob-reply" },
+            h("div", { class: "ob-reply-body" }, r.body),
+            h("div", { class: "ob-reply-meta" }, `${r.authorName} \xB7 ${new Date(r.createdAt).toLocaleString()}`)
+          ));
+        }
+        if (!t.replies.length && t.comment) {
+          thread.append(h(
+            "div",
+            { class: "ob-reply" },
+            h("div", { class: "ob-reply-body" }, t.comment),
+            h("div", { class: "ob-reply-meta" }, "Support")
+          ));
+        }
+        list.append(thread);
+      }
+      return list;
+    };
+    const renderCrop = () => {
+      cropOverlay.innerHTML = "";
+      cropOverlay.style.display = "flex";
+      const img = new Image();
+      const stage = h("div", { class: "ob-crop-stage" });
+      const box = h("div", { class: "ob-crop-box", style: "display:none" });
+      stage.append(img, box);
+      cropOverlay.append(
+        h(
+          "div",
+          { class: "ob-annotate-head" },
+          h("div", { class: "ob-annotate-title" }, "Crop screenshot"),
+          h(
+            "div",
+            { style: "display:flex;gap:8px" },
+            h("button", { class: "ob-btn", onclick: () => {
+              cropOverlay.style.display = "none";
+              renderAnnotate();
+            } }, "Skip"),
+            h("button", { class: "ob-btn ob-btn-primary", onclick: () => applyCrop() }, "Crop")
+          )
+        ),
+        h("div", { class: "ob-annotate-body" }, stage)
+      );
+      let startX = 0;
+      let startY = 0;
+      let dragging = false;
+      img.onload = () => {
+        const maxW = Math.min(1200, (window.innerWidth || 1024) - 32);
+        const maxH = Math.min(800, (window.innerHeight || 768) - 120);
+        const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+        img.style.width = `${Math.round(img.naturalWidth * scale)}px`;
+        img.style.height = `${Math.round(img.naturalHeight * scale)}px`;
+        img.dataset.scale = String(scale);
+      };
+      img.src = screenshot ?? "";
+      stage.addEventListener("mousedown", (e) => {
+        const r = stage.getBoundingClientRect();
+        startX = e.clientX - r.left;
+        startY = e.clientY - r.top;
+        dragging = true;
+        box.style.display = "block";
+        box.style.left = `${startX}px`;
+        box.style.top = `${startY}px`;
+        box.style.width = "0px";
+        box.style.height = "0px";
+      });
+      stage.addEventListener("mousemove", (e) => {
+        if (!dragging) return;
+        const r = stage.getBoundingClientRect();
+        const x2 = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        box.style.left = `${Math.min(startX, x2)}px`;
+        box.style.top = `${Math.min(startY, y)}px`;
+        box.style.width = `${Math.abs(x2 - startX)}px`;
+        box.style.height = `${Math.abs(y - startY)}px`;
+      });
+      stage.addEventListener("mouseup", () => {
+        dragging = false;
+      });
+      const applyCrop = () => {
+        const scale = Number(img.dataset.scale || 1);
+        const bx = parseFloat(box.style.left || "0") / scale;
+        const by = parseFloat(box.style.top || "0") / scale;
+        const bw = parseFloat(box.style.width || "0") / scale;
+        const bh = parseFloat(box.style.height || "0") / scale;
+        if (bw < 4 || bh < 4) {
+          cropOverlay.style.display = "none";
+          renderAnnotate();
+          return;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bw));
+        canvas.height = Math.max(1, Math.round(bh));
+        const ctx = canvas.getContext("2d");
+        if (ctx) ctx.drawImage(img, bx, by, bw, bh, 0, 0, canvas.width, canvas.height);
+        screenshot = canvas.toDataURL("image/jpeg", 0.85);
+        cropOverlay.style.display = "none";
+        renderAnnotate();
+      };
+    };
+    const renderAnnotate = () => {
+      annotateOverlay.innerHTML = "";
+      annotateOverlay.style.display = "flex";
+      const doneBtn = h("button", { class: "ob-btn ob-btn-primary", html: check }, "Done");
+      annotateOverlay.append(
+        h("div", { class: "ob-annotate-head" }, h("div", { class: "ob-annotate-title" }, "Annotate screenshot"), doneBtn)
+      );
+      const body = h("div", { class: "ob-annotate-body" });
+      const tools = h("div", { class: "ob-annotate-tools" });
+      const stage = h("div", { class: "ob-annotate-stage" });
+      const img = new Image();
+      const canvas = document.createElement("canvas");
+      stage.append(img, canvas);
+      body.append(tools, stage);
+      annotateOverlay.append(body);
+      let annotator = null;
+      let tool = "pen";
+      const rebuildTools = () => {
+        tools.innerHTML = "";
+        for (const [t, label] of TOOLS) {
+          tools.append(h("button", { class: "ob-atool", "aria-pressed": tool === t ? "true" : "false", onclick: () => {
+            tool = t;
+            annotator?.setTool(t);
+            rebuildTools();
+          } }, label));
+        }
+        for (const c of ANNOT_COLORS) {
+          tools.append(h("button", { class: "ob-acolor", style: `background:${c}`, onclick: () => {
+            rebuildTools();
+          } }));
+        }
+        tools.append(h("button", { class: "ob-atool", onclick: () => annotator?.undo() }, "Undo"));
+        tools.append(h("button", { class: "ob-atool", onclick: () => annotator?.clear() }, "Clear"));
+      };
+      rebuildTools();
+      img.onload = () => {
+        const maxW = Math.min(1200, (window.innerWidth || 1024) - 32);
+        const maxH = Math.min(800, (window.innerHeight || 768) - 120);
+        const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const hh = Math.max(1, Math.round(img.naturalHeight * scale));
+        img.style.width = `${w}px`;
+        img.style.height = `${hh}px`;
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${hh}px`;
+        annotator = createAnnotator(canvas, { requestText: () => window.prompt?.("Annotation label") || "" });
+        annotator.setTool(tool);
+      };
+      img.src = screenshot ?? "";
+      doneBtn.addEventListener("click", () => {
+        annotations = annotator?.strokes() ?? [];
+        if (canvas.width) screenshot = canvas.toDataURL("image/jpeg", 0.8);
+        annotating = false;
+        annotateOverlay.style.display = "none";
+        render();
+      });
+    };
+    const renderConfirm = () => {
+      confirmBox.innerHTML = "";
+      confirmBox.style.display = "block";
+      confirmBox.append(
+        h("div", { class: "ob-confirm-label" }, "Selected element"),
+        h("div", { class: "ob-confirm-el" }, elLabel(pendingElement)),
+        h(
+          "div",
+          { class: "ob-confirm-actions" },
+          h("button", { class: "ob-btn ob-btn-primary", html: check, onclick: () => {
+            element = pendingElement;
+            pendingElement = null;
+            confirmBox.style.display = "none";
+            open = true;
+            panel.style.display = "flex";
+            render();
+          } }, "Use element"),
+          h("button", { class: "ob-btn", onclick: () => {
+            pendingElement = null;
+            confirmBox.style.display = "none";
+            startInspect();
+          } }, "Try again"),
+          h("button", { class: "ob-btn", onclick: () => {
+            pendingElement = null;
+            confirmBox.style.display = "none";
+            open = true;
+            panel.style.display = "flex";
+            render();
+          } }, "Cancel")
+        )
+      );
+    };
+    pill.addEventListener("click", () => {
+      open = !open;
+      panel.style.display = open ? "flex" : "none";
+      if (open) render();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && open) {
+        open = false;
+        panel.style.display = "none";
+      }
+    });
+    loadMine();
     return {
       config: cfg,
-      captureNow: arm,
+      captureNow: startInspect,
       destroy: () => {
         host.remove();
         highlight.remove();
+        inspectPill.remove();
+        confirmBox.remove();
+        annotateOverlay.remove();
+        cropOverlay.remove();
+        fileInput.remove();
         consoleCap?.stop();
         networkCap?.stop();
-        document.removeEventListener("mousemove", onMove);
-        document.removeEventListener("click", onClick, true);
       }
     };
-  }
-  function positionToCss(pos) {
-    switch (pos) {
-      case "bottom-left":
-        return "bottom:20px;left:20px;";
-      case "top-right":
-        return "top:20px;right:20px;";
-      case "top-left":
-        return "top:20px;left:20px;";
-      case "bottom-right":
-      default:
-        return "bottom:20px;right:20px;";
-    }
   }
   return __toCommonJS(index_exports);
 })();

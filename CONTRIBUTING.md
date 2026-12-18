@@ -18,15 +18,15 @@ pnpm test
 ## The bar (CI-as-reviewer)
 
 Every PR must pass `pnpm typecheck`, `pnpm test`, `pnpm build`, and
-`pnpm audit`. There is no human reviewer — green CI is the merge gate.
+`pnpm audit`. There is no human reviewer; green CI is the merge gate.
 
 ## Conventions
 
 - **TypeScript strict**, zero runtime dependencies.
-- **Test every behavior change.** The suite is the spec — a fix needs a failing
+- **Test every behavior change.** The suite is the spec; a fix needs a failing
   test first.
 - **No em/en dashes** in prose or comments.
-- **Update docs with the change** (README + type JSDoc) in the same PR.
+- **Update docs with the change** (`README.md`, `docs/INSTALL.md`, `docs/API.md`, and a `CHANGELOG.md` entry) in the same PR.
 - **Security matters**: never reintroduce `eval`/`innerHTML`, and treat captured
   data as untrusted (see `SECURITY.md`).
 

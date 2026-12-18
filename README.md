@@ -166,10 +166,8 @@ reference is in [`docs/API.md`](docs/API.md).
 ### Widget (script tag)
 
 Load `@overbug/widget` as an IIFE (`dist/index.global.js`, zero deps) and call
-`Overbug.init`. The form is always available; `mode` controls capture:
-
-- `mode: 'simple'` — capture the page and submit immediately.
-- `mode: 'qc'` — select an element, annotate, then submit (default).
+`Overbug.init`. It mounts a floating bug pill that opens a comment-first form
+with a capture toolbar (screenshot, element picker, attachments).
 
 ### React
 
@@ -202,11 +200,11 @@ serves the widget bundle at `/widget.js` (set `OVERBUG_WIDGET=/path/to/index.glo
 
 Environment:
 
-- `OVERBUG_TOKEN` — require a shared secret on POST (`Authorization: Bearer <token>`
+- `OVERBUG_TOKEN`: require a shared secret on POST (`Authorization: Bearer <token>`
   or the `x-overbug-token` header).
-- `OVERBUG_ADMIN_TOKEN` — protect the admin console and triage/reply endpoints.
-- `OVERBUG_RATE_LIMIT` — cap POSTs per minute per IP.
-- `OVERBUG_CORS` — allowed origin (default `*`).
+- `OVERBUG_ADMIN_TOKEN`: protect the admin console and triage/reply endpoints.
+- `OVERBUG_RATE_LIMIT`: cap POSTs per minute per IP.
+- `OVERBUG_CORS`: allowed origin (default `*`).
 
 ### The report payload
 

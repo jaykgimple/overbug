@@ -3,6 +3,31 @@
 All notable changes to Overbug, hand-maintained (SemVer). Overbug is not published
 to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 
+## 0.2.0 (2026-12-17) - the complete feedback product
+
+Overbug grows from a capture library into a full self-hostable feedback product.
+
+- **Widget form.** The pill opens a comment-first form (progressive disclosure
+  for type / severity / title / labels / email) with a capture toolbar
+  (screenshot, element picker, attachments). New `form` / `threads` options.
+- **Capture.** Screenshot -> crop -> full-screen annotation (pen/arrow/box/text,
+  undo/clear). Touch-first element picker with a confirm step.
+- **Threads.** "My feedback" tab: the reporter's reports, status
+  (open/reviewed/resolved), admin replies, and an unread badge on the pill.
+  Draft recovery via localStorage.
+- **Server.** REST API (submit/list/detail/triage/reply/threads/mark-read),
+  idempotent dedup by `clientId`, durable JSON-lines store (`update`/`addReply`),
+  a three-column kanban admin console (bulk + reply templates), `/widget.js`
+  bundle serving, and an `adminToken` for read/triage.
+- **Docs.** README rewritten (screenshots, mermaid flow, agent + REST guide);
+  full REST reference in `docs/API.md`; INSTALL rewritten for v0.2.0.
+
+### Breaking changes
+
+- `endpoint` is now the server BASE URL; reports POST to `${endpoint}/api/reports`
+  (previously `endpoint` was the direct POST target).
+- Triage statuses are `open` / `reviewed` / `resolved`.
+
 ## 0.1.1 (2026-12-05)
 
 - **Fixed:** `@overbug/widget` actually wires `@overbug/annotate` - the QC flow

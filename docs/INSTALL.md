@@ -1,18 +1,20 @@
 # Overbug - installation and setup guide
 
-A complete, end-to-end setup walkthrough: add the bundle, configure it, decide
-where reports go, run the optional self-host receiver, and verify a report lands.
+A complete end-to-end walkthrough: add the bundle, configure it, decide where
+reports go, run the optional self-host receiver, and verify a report lands.
 
 Overbug is a single pre-built JavaScript file (an IIFE bundle, zero dependencies)
-that drops a floating "Report bug" pill into your page. It is not on any package
-registry - you load the file directly from the CDN or vendor it into your own assets.
+that drops a floating bug pill into your page. Click it and a full feedback form
+opens: comment-first, with screen capture, an element picker, attachments, and a
+"My feedback" thread view. It is not on any package registry - you load the file
+from the CDN or vendor it into your own assets.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.1.1/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.2.0/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
-    endpoint: 'https://example.com/api/overbug/report',
-    identity: { userId: 'u_123', email: 'tester@example.com', role: 'qc', qc: true },
+    endpoint: 'https://feedback.example.com',   // your Overbug server base URL
+    identity: { userId: 'u_123', email: 'tester@example.com' },
   })
 </script>
 ```
@@ -20,33 +22,16 @@ registry - you load the file directly from the CDN or vendor it into your own as
 That is the whole client install. Everything below is configuration and the
 server side.
 
-## 1. The two modes
+## 1. Add the bundle
 
-Overbug has two capture modes; pick one per integration.
-
-- **`qc` (default)** - click the pill, then click the element you want to flag. An
-  annotation step opens over a screenshot (pen / arrow / box / text) so the
-  tester can circle the problem, then submit. Best for QA and tester-facing
-  widgets.
-- **`simple`** - one button. Clicking the pill immediately captures the page
-  (context, screenshot, console, network) and submits. No element selection, no
-  annotation. Best for "report a problem on this page" feedback.
-
-```js
-Overbug.init({ endpoint: URL, mode: 'simple' })               // report a problem, now
-Overbug.init({ endpoint: URL, mode: 'qc' })                   // select + annotate + submit (default)
-```
-
-## 2. Add the bundle
-
-Choose one of two distribution paths. Both are the same file.
+Choose one distribution path; both are the same file.
 
 **A. CDN (jsDelivr), pinned to a release tag.** Recommended for quick
 integration; pin the `@vX.Y.Z` tag so a future change never silently changes
 your widget.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.1.1/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.2.0/cdn/overbug.global.js"></script>
 ```
 
 **B. Self-host (vendor).** Copy the built bundle into your own `public/` and
@@ -63,24 +48,26 @@ cp cdn/overbug.global.js /path/to/your-app/public/overbug.global.js
 
 The file exposes a single global, `window.Overbug`:
 
-- `Overbug.init(config)` - mount the pill.
-- The return value is `{ destroy, captureNow, config }`.
+- `Overbug.init(config)` - mount the pill + form.
+- Returns `{ destroy, captureNow, config }`.
 
-## 3. Configure
+## 2. Configure
 
 `Overbug.init` takes one object. Everything except the transport is optional and
 filled with sensible defaults.
 
 | Option | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `endpoint` | `string` | (required\*) | `POST` target URL for reports. |
+| `endpoint` | `string` | (required\*) | Server base URL; reports `POST` to `${endpoint}/api/reports`. |
 | `onReport` | `(payload) => void` | (required\*) | Alternative to `endpoint`: handle the payload in-page (no server). |
-| `mode` | `'qc' \| 'simple'` | `'qc'` | Select-and-annotate, or capture-now. |
 | `identity` | `object` | `{}` | Who filed it: `userId`, `email`, `role`, `qc` (host-passthrough; Overbug keeps no user store). |
-| `annotate` | `boolean` | `true` | Show the annotation step before submit (qc mode). |
-| `position` | `'bottom-right' \| 'bottom-left' \| 'top-right' \| 'top-left'` | `'bottom-right'` | Corner for the pill. |
-| `label` | `string` | `'Report bug'` | Pill text. |
-| `color` | `string` | `'#e11d48'` | Accent color (hex/rgb/hsl; anything else is rejected). |
+| `form` | `boolean` | `true` | Show the full form (type / severity / title / labels / attachments / email). |
+| `threads` | `boolean` | `true` | Show the "My feedback" thread view (needs `endpoint` + `identity.userId`). |
+| `mode` | `'qc' \\| 'simple'` | `'qc'` | Accepted for compatibility; the widget always shows the full form + capture toolbar. |
+| `annotate` | `boolean` | `true` | Allow annotation (pen / arrow / box / text) after a screenshot. |
+| `position` | `'bottom-right' \\| 'bottom-left' \\| 'top-right' \\| 'top-left'` | `'bottom-right'` | Pill corner. |
+| `label` | `string` | `'Report bug'` | Accessible name for the pill (the pill itself shows a bug icon). |
+| `color` | `string` | `'#e11d48'` | Accent color (hex / rgb / hsl; anything else is rejected). |
 | `enableScreenshot` | `boolean` | `true` | Include a screenshot. Can be `null` on tainted canvases (see Troubleshooting). |
 | `enableConsole` | `boolean` | `true` | Capture recent `console.*` + runtime errors. |
 | `enableNetwork` | `boolean` | `true` | Capture recent fetch/XHR entries with timing. |
@@ -88,11 +75,11 @@ filled with sensible defaults.
 
 \* Exactly one of `endpoint` or `onReport` is required; `init` throws without one.
 
-## 4. Where reports go
+## 3. Where reports go
 
 **Path 1 - your own endpoint (`endpoint`).** Overbug `POST`s the report as JSON
-to the URL you give. Implement any handler you like; see [Receiving a report](#9-receiving-a-report)
-for the payload shape.
+to `${endpoint}/api/reports`. Implement any handler you like; see
+[Receiving a report](#8-receiving-a-report) for the payload shape.
 
 **Path 2 - no server (`onReport`).** Handle the report entirely in the browser
 (write it to your analytics, open a ticket UI, log it):
@@ -107,12 +94,12 @@ Overbug.init({
 ```
 
 **Path 3 - the bundled self-host receiver (`@overbug/server`).** Zero-dependency
-Node server that stores reports to a JSON-lines file and renders a browsable
-admin view. See the next section.
+Node server: a REST API, a JSON-lines store, and a kanban triage console. See the
+next section.
 
-## 5. Self-host the receiver (optional)
+## 4. Self-host the receiver (optional)
 
-The server is a single Node file, no install, no database - it appends each
+The server is a single Node process, no install, no database - it appends each
 report to a JSONL file:
 
 ```bash
@@ -120,22 +107,28 @@ report to a JSONL file:
 node packages/server/dist/cli.js 8080 ./overbug-reports.jsonl
 ```
 
-Now point `endpoint` at `http://localhost:8080`, post reports, and browse them
-(and the admin view) at `http://localhost:8080/`.
+Now point `endpoint` at `http://localhost:8080`, post reports, and triage them
+in the kanban console at `http://localhost:8080/admin`.
 
 Configuration via environment variables:
 
 | Variable | Meaning |
 | :--- | :--- |
-| `OVERBUG_TOKEN` | Require a shared secret on both `POST` and the admin view. Send it as `Authorization: Bearer <token>` or the `x-overbug-token` header. |
+| `OVERBUG_TOKEN` | Require a shared secret on `POST /api/reports`. Send it as `Authorization: Bearer <token>` or the `x-overbug-token` header. |
+| `OVERBUG_ADMIN_TOKEN` | Protect the admin console and the read/triage/reply endpoints. Send `Authorization: Bearer <token>`, `x-overbug-admin-token`, or `?token=` on the URL. |
 | `OVERBUG_RATE_LIMIT` | Max `POST`s per minute per IP (0 / unset = unlimited). |
 | `OVERBUG_CORS` | Allowed origin for CORS (default `*`). |
 | `OVERBUG_DATA` | Output file (overrides the second CLI arg). |
-| `PORT` | Port (overrides the first CLI arg). |
+| `OVERBUG_WIDGET` | Path to a widget bundle to serve at `/widget.js`. |
+| `OVERBUG_PORT` | Port (overrides the first CLI arg). |
 
 ```bash
-OVERBUG_TOKEN=sekrit OVERBUG_RATE_LIMIT=60 node packages/server/dist/cli.js 8080 reports.jsonl
+OVERBUG_ADMIN_TOKEN=sekrit OVERBUG_RATE_LIMIT=60 node packages/server/dist/cli.js 8080 reports.jsonl
 ```
+
+The REST API is the agent interface: submit, list, detail, triage, reply,
+threads, and mark-read. See [`docs/API.md`](API.md#http-api-rest) for the full
+endpoint + auth reference with `curl` examples.
 
 You can also embed the handler in an existing Node app (Express, Fastify, plain
 `http`) instead of the CLI:
@@ -144,52 +137,50 @@ You can also embed the handler in an existing Node app (Express, Fastify, plain
 import { createServer, createReportHandler, JsonStore } from '@overbug/server'
 
 const store = new JsonStore('./reports.jsonl')
-// as a standalone server:
-// createServer(store, { token: 'sekrit', rateLimitPerMinute: 60 }).listen(8080)
+createServer(store, { adminToken: 'sekrit', rateLimitPerMinute: 60 }).listen(8080)
 // or as a middleware/handler in your app:
-app.post('/report', createReportHandler(store, { token: 'sekrit' }))
+// app.post('/report', createReportHandler(store, { adminToken: 'sekrit' }))
 ```
 
-## 6. Framework integrations
+## 5. Framework integrations
 
-**Plain HTML / any framework:** use the script tag in step 2 and `Overbug.init`.
+**Plain HTML / any framework:** use the script tag in step 1 and `Overbug.init`.
 
-**React:** load the bundle once, then use the hook or the component. The hook
-mounts the widget and tears it down on unmount; the component is a zero-render
-declarative wrapper.
+**React:** load the bundle once, then use the hook or the component.
 
 ```tsx
 'use client'
 import { useOverbug } from '@overbug/react'
 
 export function OverbugWidget() {
-  useOverbug({ endpoint: '/api/report', identity: { userId, qc: true } })
+  useOverbug({ endpoint: '/api', identity: { userId, email } })
   return null
 }
 ```
 
 **Programmatic capture:** `Overbug.init(...)` returns `{ captureNow, destroy }`.
-`captureNow()` opens the select flow (qc mode) on demand, and `destroy()`
-removes the pill and stops all capture taps.
+`captureNow()` opens the element picker on demand; `destroy()` removes the pill
+and stops all capture taps.
 
-## 7. Identity and gating (the production pattern)
+## 6. Identity and gating (the production pattern)
 
 Overbug keeps **no** user data; it stamps whatever identity you pass onto the
 report. In a real deployment:
 
-- Pass the signed-in user from your auth context (`userId`, `email`).
+- Pass the signed-in user from your auth context (`userId`, `email`) so the
+  "My feedback" thread view works.
 - Gate the widget so only testers/internal users see it:
 
 ```js
 if (currentUser.roles.includes('qc')) {
   Overbug.init({
-    endpoint: '/api/overbug/report',
-    identity: { userId: currentUser.id, email: currentUser.email, role: 'qc', qc: true },
+    endpoint: '/api',
+    identity: { userId: currentUser.id, email: currentUser.email },
   })
 }
 ```
 
-## 8. Stable selectors
+## 7. Stable selectors
 
 Overbug's element fingerprint prefers the most stable anchors first:
 `id` > `data-testid` / `data-test` / `data-cy` > `name` / `aria-label` > a
@@ -204,64 +195,74 @@ should be able to flag:
 <button data-testid="checkout-pay">Pay now</button>
 ```
 
-## 9. Receiving a report
+## 8. Receiving a report
 
-A report is `POST`ed as JSON. Shape:
+A report is `POST`ed as JSON to `${endpoint}/api/reports`. Shape:
 
 ```json
 {
-  "version": "0.1.1",
-  "meta": { "userId": "u_123", "email": "tester@example.com", "role": "qc", "qc": true },
-  "page": { "url": "...", "referrer": "...", "title": "...", "viewport": {...}, "userAgent": "...", "timezone": "..." },
-  "fingerprint": { "tag": "button", "id": "cta", "text": "Pay now", "selector": "button#cta", "...": "..." },
-  "screenshot": "data:image/png;base64,...",
+  "version": "0.2.0",
+  "meta": { "userId": "u_123", "email": "tester@example.com" },
+  "page": { "url": "...", "referrer": "...", "viewport": {}, "userAgent": "...", "timezone": "..." },
+  "fingerprint": { "tag": "button", "id": "cta", "selector": "button#cta" } | null,
+  "screenshot": "data:image/png;base64,..." | null,
   "screenshotNote": null,
-  "network": [ /* recent fetch/XHR entries */ ],
-  "console": [ /* recent console entries */ ],
-  "errors": [ /* runtime errors */ ],
-  "snapshot": "<html>... script-stripped DOM ...</html>",
-  "annotations": [ { "tool": "pen", "color": "#e11d48", "points": [{ "x": 10, "y": 20 }] } ]
+  "network": [],
+  "console": [],
+  "errors": [],
+  "snapshot": "<html>... script-stripped DOM ...</html>" | null,
+  "annotations": [],
+  "type": "bug",
+  "severity": "medium",
+  "title": null,
+  "message": "Pay button does nothing",
+  "labels": [],
+  "email": null,
+  "attachments": [],
+  "clientId": "9f2a1c3b"
 }
 ```
 
-`meta` is echo of your `identity`. `page.url` and `page.referrer` have tokens
-redacted automatically.
+`meta` echoes your `identity`. `page.url` and `page.referrer` have tokens
+redacted automatically. `clientId` makes a resubmit idempotent.
 
-## 10. Security notes (read before exposing the receiver)
+## 9. Security notes (read before exposing the receiver)
 
 - **Every captured field is untrusted DOM/navigation data.** Treat `snapshot`,
   `console` args, `network` URLs and anything under `page` as *plain text*.
-  Never render them as HTML. The bundled admin view already HTML-escapes them.
+  Never render them as HTML. The admin console escapes everything.
 - `snapshot` is a *redaction* (scripts + event handlers stripped), not strict
   sanitization. Escape it before display.
-- Put the receiver behind `OVERBUG_TOKEN` and restrict `OVERBUG_CORS` when it is
-  reachable from the internet.
-- The library itself is read-only: no `eval`, `innerHTML`, `querySelector`, or
-  network on the page. See `SECURITY.md` for the full trust model.
+- Put the receiver behind `OVERBUG_ADMIN_TOKEN` (admin) and restrict `OVERBUG_CORS`
+  when it is reachable from the internet.
+- The library itself is read-only: no `eval`, `innerHTML`, or network on the page.
+  See `SECURITY.md` for the full trust model.
 
-## 11. Troubleshooting
+## 10. Troubleshooting
 
 | Symptom | Cause / fix |
 | :--- | :--- |
-| `screenshot` is `null` with `screenshotNote` set | A cross-origin `<img>` or web font "taints" the canvas and `toDataURL` throws. Set `enableScreenshot: false` for such pages, or add a server-side headless capture. |
-| No pill appears | The script didn't load (check the URL / tag) or `init` threw because neither `endpoint` nor `onReport` was set. Check the browser console. |
-| `POST` returns `401` | `OVERBUG_TOKEN` is set on the server but not sent by the client; add the `Authorization` header or an `identity`-auth'd endpoint. |
+| `screenshot` is `null` with `screenshotNote` set | A cross-origin `<img>` or web font taints the canvas and `toDataURL` throws. Set `enableScreenshot: false` for such pages, or add server-side headless capture. |
+| No pill appears | The script didn't load (check the URL/tag) or `init` threw because neither `endpoint` nor `onReport` was set. Check the browser console. |
+| `POST` returns `401` | `OVERBUG_TOKEN` is set on the server but not sent by the client; add the `Authorization` header. |
 | `POST` returns `429` | `OVERBUG_RATE_LIMIT` exceeded; raise it or slow the traffic. |
-| CORS error in the console | The `endpoint` origin doesn't allow your page origin. Set `OVERBUG_CORS` (or your framework's CORS) to the page origin. |
-| Selector still looks unstable | The element has no `id`/`data-testid` and only utility classes. Add `data-testid` (see section 8). |
+| CORS error in the console | The `endpoint` origin doesn't allow your page origin. Set `OVERBUG_CORS` to the page origin. |
+| "My feedback" tab is missing | Requires `threads: true`, a reachable `endpoint`, and `identity.userId`. |
+| Submit fails on an HTTPS page | The `endpoint` must be HTTPS too (browsers block mixed content). |
+| Selector still looks unstable | The element has no `id`/`data-testid` and only utility classes. Add `data-testid` (section 7). |
 
-## 12. End-to-end verification
+## 11. End-to-end verification
 
 To confirm a report flows, any passed step proves the pipeline:
 
 1. Start the receiver: `node packages/server/dist/cli.js 8787 /tmp/reports.jsonl`.
-2. Load a page with the script tag and `Overbug.init({ endpoint: 'http://localhost:8787', mode: 'qc' })`.
-3. `qc`: click the pill, click an element, draw an annotation, submit. `simple`: click the pill.
-4. `GET http://localhost:8787/` shows the stored report; the file has one JSON line per report.
+2. Load a page with the script tag and `Overbug.init({ endpoint: 'http://localhost:8787' })`.
+3. Click the pill, type a comment, optionally screenshot or pick an element, submit.
+4. `GET http://localhost:8787/api/reports` lists the report; the file has one JSON
+   line per report; `http://localhost:8787/admin` opens the triage console.
 
 ## Further reading
 
 - `README.md` - overview, quick start, package list.
-- `docs/API.md` - per-package API reference.
+- `docs/API.md` - per-package API + the full REST API reference.
 - `SECURITY.md` - trust model and reporting.
-- `docs/GAPS.md` - known gaps and their status.
