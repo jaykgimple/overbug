@@ -40,6 +40,41 @@ export interface Attachment {
   dataUrl: string
 }
 
+/** All user-facing copy, overridable via `WidgetConfig.strings`. */
+export interface UiStrings {
+  reportBug: string
+  sendFeedback: string
+  myFeedback: string
+  newFeedback: string
+  whatWentWrong: string
+  describePlaceholder: string
+  screenshot: string
+  fullPage: string
+  pickElement: string
+  attach: string
+  addDetails: string
+  hideDetails: string
+  type: string
+  severity: string
+  title: string
+  labels: string
+  email: string
+  addLabelPlaceholder: string
+  send: string
+  sending: string
+  feedbackReceived: string
+  followUpdates: string
+  viewReport: string
+  sendAnother: string
+  noFeedback: string
+  reply: string
+  replyPlaceholder: string
+  capture: string
+  crop: string
+  annotate: string
+  done: string
+}
+
 export interface WidgetConfig {
   /** Identity stamped into every report (host-passthrough). */
   identity?: Identity
@@ -64,6 +99,16 @@ export interface WidgetConfig {
   form?: boolean
   /** Show the "My feedback" thread view (requires endpoint + identity.userId). Default true. */
   threads?: boolean
+  /** Shared secret sent as `x-overbug-token` on submit + thread requests, when the
+   *  server enforces one. Empty = no auth header. */
+  token?: string
+  /** CSS selectors to strip from the DOM snapshot and (best effort) blur in the
+   *  screenshot. Useful for gating sensitive content off from reports. */
+  redact?: string[]
+  /** Capture the full page instead of just the viewport. Default false. */
+  fullPage?: boolean
+  /** Partial override of the user-facing strings (shallow-merged over English). */
+  strings?: Partial<UiStrings>
 }
 
 export interface CaptureSet {
@@ -95,6 +140,24 @@ export interface ReportPayload extends CaptureSet {
   attachments: Attachment[]
   /** Client-generated id for idempotent retries. */
   clientId: string
+  /** Recent interactions (click/keydown/nav) leading up to the report. */
+  breadcrumbs: BreadcrumbEntry[]
+  /** Errors that fired before the widget attached (drained from window.__overbugPre). */
+  preInitErrors: PreInitError[]
+}
+
+export interface BreadcrumbEntry {
+  type: string
+  label: string
+  time: number
+}
+
+export interface PreInitError {
+  message: string
+  source?: string
+  line?: number
+  col?: number
+  time: number
 }
 
 /** Triage lifecycle (shared with the apps). */

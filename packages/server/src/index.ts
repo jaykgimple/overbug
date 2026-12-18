@@ -9,4 +9,5 @@
 export { createReportHandler, type HandlerOptions } from './handler'
 export { createServer } from './server'
 export { JsonStore } from './store'
+export { VERSION } from './version'
 export type { Store, StoredReport, Reply, ReportStatus } from './types'

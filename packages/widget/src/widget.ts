@@ -1,16 +1,17 @@
 import { resolveConfig, type ResolvedConfig } from './config'
 import { assembleReport, submitReport, generateClientId, type CollectedRuntime, type FormState } from './report'
-import type { WidgetConfig, Attachment, Thread, FeedbackType, Severity } from './types'
-import { captureConsole, captureNetwork, screenshotViewport } from '@overbug/capture'
+import type { WidgetConfig, Attachment, Thread, FeedbackType, Severity, BreadcrumbEntry, PreInitError } from './types'
+import { captureConsole, captureNetwork, screenshotViewport, screenshotPage } from '@overbug/capture'
 import { createAnnotator } from '@overbug/annotate'
 import type { Tool, Stroke } from '@overbug/annotate'
 import { fingerprint, elementLabel } from '@overbug/core'
-import { CSS } from './styles'
+import { CSS, OVERLAY_CSS } from './styles'
 import * as I from './icons'
 
 const TYPES: FeedbackType[] = ['general', 'bug', 'feature', 'idea', 'ux', 'content', 'other']
 const SEVERITIES: Severity[] = ['low', 'medium', 'high', 'critical']
 const ANNOT_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#38bdf8']
+const ANNOT_SIZES = [2, 4, 8]
 const TOOLS: [Tool, string][] = [['pen', 'Pen'], ['arrow', 'Arrow'], ['box', 'Box'], ['text', 'Text']]
 const DRAFT_KEY = 'overbug-draft'
 
@@ -20,7 +21,6 @@ export interface OverbugInstance {
   config: ResolvedConfig
 }
 
-/** Tiny DOM builder. */
 function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Record<string, unknown> = {},
@@ -42,9 +42,25 @@ const elLabel = (el: Element | null): string => (el ? elementLabel(fingerprint(e
 
 export function init(config: WidgetConfig): OverbugInstance {
   const cfg = resolveConfig(config)
+  const S = cfg.strings
   const consoleCap = cfg.enableConsole ? captureConsole() : null
   const networkCap = cfg.enableNetwork ? captureNetwork() : null
-  const runtime: CollectedRuntime = { console: [], errors: [], network: [] }
+  // Breadcrumb ring of recent interactions, plus a drain of pre-init errors the
+  // host may have captured before the bundle loaded (via window.__overbugPre).
+  const breadcrumbs: BreadcrumbEntry[] = []
+  const pushBreadcrumb = (type: string, label: string): void => {
+    breadcrumbs.push({ type, label, time: Date.now() })
+    if (breadcrumbs.length > 20) breadcrumbs.shift()
+  }
+  const preInitErrors: PreInitError[] = []
+  {
+    const pre = (globalThis as unknown as { __overbugPre?: unknown }).__overbugPre
+    if (Array.isArray(pre)) {
+      for (const e of pre) if (e && typeof (e as PreInitError).message === 'string') preInitErrors.push(e as PreInitError)
+      ;(globalThis as unknown as { __overbugPre?: unknown }).__overbugPre = []
+    }
+  }
+  const runtime: CollectedRuntime = { console: [], errors: [], network: [], breadcrumbs, preInitErrors }
   const refreshRuntime = () => {
     runtime.console = consoleCap ? consoleCap.entries.slice() : []
     runtime.errors = consoleCap ? consoleCap.errors.slice() : []
@@ -67,13 +83,13 @@ export function init(config: WidgetConfig): OverbugInstance {
   let unread = 0
   let threads: Thread[] = []
   let busy = false
-  let annotating = false
   let inspecting = false
   let pendingElement: Element | null = null
   let clientId = generateClientId()
   let showDetails = false
+  let labelInput = ''
 
-  // --- shadow DOM ---
+  // --- shadow DOM + global overlay styles ---
   const host = document.createElement('div')
   const shadow = host.attachShadow({ mode: 'open' })
   const theme = cfg.theme
@@ -85,12 +101,19 @@ export function init(config: WidgetConfig): OverbugInstance {
   style.textContent = CSS
   shadow.append(style)
 
-  const pill = h('button', { class: 'ob-pill', 'aria-label': 'Report a bug', html: I.bug })
+  // Overlay styles must live in the page (the overlays escape the shadow).
+  const overlayStyle = document.createElement('style')
+  overlayStyle.dataset.overbug = 'overlay'
+  overlayStyle.textContent = OVERLAY_CSS
+  document.head.append(overlayStyle)
+
+  const posCls = `pos-${cfg.position}`
+  const pill = h('button', { class: `ob-pill ${posCls}`, 'aria-label': S.reportBug, title: S.reportBug, html: I.bug })
   const badge = h('span', { class: 'ob-badge', style: 'display:none' })
   pill.append(badge)
   shadow.append(pill)
 
-  const panel = h('div', { class: 'ob-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Feedback' })
+  const panel = h('div', { class: `ob-panel ${posCls}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': S.sendFeedback })
   panel.style.display = 'none'
   shadow.append(panel)
   document.body.append(host)
@@ -98,47 +121,57 @@ export function init(config: WidgetConfig): OverbugInstance {
   // --- overlays (appended to the page so they escape the shadow) ---
   const inspectPill = h('div', { class: 'ob-inspect', style: 'display:none' }, 'Tap or click an element to select it · Esc to cancel')
   const confirmBox = h('div', { class: 'ob-confirm', style: 'display:none' })
-  const annotateOverlay = h('div', { class: 'ob-annotate', style: 'display:none' })
-  const cropOverlay = h('div', { class: 'ob-annotate', style: 'display:none' })
+  const annotateOverlay = h('div', { class: 'ob-annotate', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Annotate', style: 'display:none' })
   const highlight = document.createElement('div')
   highlight.style.cssText = `position:fixed;pointer-events:none;box-shadow:0 0 0 2px ${theme.accent};background:${theme.accent}14;transition:all .08s ease;display:none;z-index:2147483002;`
-  document.body.append(inspectPill, confirmBox, annotateOverlay, cropOverlay, highlight)
+  document.body.append(inspectPill, confirmBox, annotateOverlay, highlight)
 
   const toast = (msg: string) => {
-    const t = h('div', { class: 'ob-inspect' }, msg)
+    const t = h('div', { class: 'ob-inspect', role: 'status' }, msg)
     document.body.append(t)
     setTimeout(() => t.remove(), 2600)
   }
 
   const api = (path: string) => `${cfg.endpoint ?? ''}${path}`
+  const authHeaders = (): Record<string, string> => (cfg.token ? { 'x-overbug-token': cfg.token } : {})
 
   // --- threads ---
   const loadMine = async () => {
     if (!cfg.endpoint || !cfg.identity.userId || !cfg.threads) return
     try {
-      const res = await fetch(api(`/api/mine?userId=${encodeURIComponent(cfg.identity.userId)}`))
+      const res = await fetch(api(`/api/mine?userId=${encodeURIComponent(cfg.identity.userId)}`), { headers: authHeaders() })
       if (!res.ok) return
       const data = (await res.json()) as { threads: Thread[]; unread: number }
       threads = data.threads ?? []
       unread = data.unread ?? 0
       badge.style.display = unread > 0 ? 'flex' : 'none'
       badge.textContent = unread > 99 ? '99+' : String(unread)
-      pill.setAttribute('aria-label', unread > 0 ? `Report a bug, ${unread} unread replies` : 'Report a bug')
+      pill.setAttribute('aria-label', unread > 0 ? `${S.reportBug}, ${unread} unread replies` : S.reportBug)
       if (view === 'mine') render()
-    } catch {
-      /* ignore */
-    }
+    } catch { /* ignore */ }
   }
 
   const markRead = async () => {
     if (!cfg.endpoint || !cfg.identity.userId) return
     try {
-      await fetch(api(`/api/mine/read?userId=${encodeURIComponent(cfg.identity.userId)}`), { method: 'POST' })
-    } catch {
-      /* ignore */
-    }
+      await fetch(api(`/api/mine/read?userId=${encodeURIComponent(cfg.identity.userId)}`), { method: 'POST', headers: authHeaders() })
+    } catch { /* ignore */ }
     unread = 0
     badge.style.display = 'none'
+  }
+
+  const postReply = async (id: string, body: string, done: () => void) => {
+    if (!cfg.endpoint) return
+    try {
+      const res = await fetch(api(`/api/reports/${id}/replies`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ body, userId: cfg.identity.userId }),
+      })
+      if (!res.ok) { toast("Couldn't send reply"); return }
+      done()
+      loadMine()
+    } catch { toast("Couldn't send reply") }
   }
 
   // --- draft recovery ---
@@ -147,9 +180,7 @@ export function init(config: WidgetConfig): OverbugInstance {
       const d = { type, severity, title, message, labels, email }
       if (message.trim() || title.trim() || labels.length) localStorage.setItem(DRAFT_KEY, JSON.stringify(d))
       else localStorage.removeItem(DRAFT_KEY)
-    } catch {
-      /* ignore */
-    }
+    } catch { /* ignore */ }
   }
   const restoreDraft = () => {
     try {
@@ -162,24 +193,21 @@ export function init(config: WidgetConfig): OverbugInstance {
       if (d.severity) severity = d.severity
       if (Array.isArray(d.labels)) labels = d.labels
       if (d.email) email = d.email
-    } catch {
-      /* ignore */
-    }
+    } catch { /* ignore */ }
   }
   restoreDraft()
 
-  // --- capture ---
+  // --- capture (viewport or full page) ---
   const capture = async () => {
     if (busy) return
     busy = true
     render()
     try {
-      const dataUrl = await screenshotViewport()
+      const dataUrl = cfg.fullPage ? await screenshotPage({ redact: cfg.redact }) : await screenshotViewport({ redact: cfg.redact })
       if (dataUrl) {
         screenshot = dataUrl
         annotations = []
-        annotating = true
-        renderCrop()
+        renderEditor()
       } else {
         toast('Screen capture unavailable')
       }
@@ -191,7 +219,7 @@ export function init(config: WidgetConfig): OverbugInstance {
     }
   }
 
-  // --- element picker ---
+  // --- element picker (touch-first) ---
   const setHighlight = (el: Element | null) => {
     if (!el) { highlight.style.display = 'none'; return }
     const r = el.getBoundingClientRect()
@@ -205,12 +233,12 @@ export function init(config: WidgetConfig): OverbugInstance {
     inspecting = false
     inspectPill.style.display = 'none'
     setHighlight(null)
-    document.removeEventListener('mousemove', onHover, true)
-    document.removeEventListener('click', onPick, true)
+    document.removeEventListener('pointermove', onHover, true)
+    document.removeEventListener('pointerdown', onPick, true)
     document.removeEventListener('contextmenu', onPick, true)
     document.removeEventListener('keydown', onCancel, true)
   }
-  const onHover = (e: MouseEvent) => {
+  const onHover = (e: PointerEvent) => {
     const raw = e.target as Element
     if (!raw || raw.nodeType !== 1) return
     if (raw.closest('.ob-pill, .ob-panel, .ob-inspect, .ob-confirm, .ob-annotate, [data-overbug-ignore]')) { setHighlight(null); return }
@@ -240,8 +268,8 @@ export function init(config: WidgetConfig): OverbugInstance {
     panel.style.display = 'none'
     inspecting = true
     inspectPill.style.display = 'block'
-    document.addEventListener('mousemove', onHover, true)
-    document.addEventListener('click', onPick, true)
+    document.addEventListener('pointermove', onHover, true)
+    document.addEventListener('pointerdown', onPick, true)
     document.addEventListener('contextmenu', onPick, true)
     document.addEventListener('keydown', onCancel, true)
   }
@@ -281,7 +309,7 @@ export function init(config: WidgetConfig): OverbugInstance {
       await submitReport(payload, cfg)
       try { localStorage.removeItem(DRAFT_KEY) } catch { /* ignore */ }
       title = ''; message = ''; labels = []; attachments = []; screenshot = null; annotations = []; element = null
-      severity = 'medium'; clientId = generateClientId()
+      severity = 'medium'; clientId = generateClientId(); labelInput = ''
       view = 'done'
       render()
       loadMine()
@@ -299,21 +327,22 @@ export function init(config: WidgetConfig): OverbugInstance {
     panel.append(
       h('div', { class: 'ob-handle' }, h('div')),
       h('div', { class: 'ob-head' },
-        h('div', { class: 'ob-title' }, view === 'mine' ? 'My feedback' : 'Send feedback'),
-        h('button', { class: 'ob-close', 'aria-label': 'Close', html: I.x, onclick: () => { open = false; panel.style.display = 'none' } }),
+        h('div', { class: 'ob-title' }, view === 'mine' ? S.myFeedback : S.sendFeedback),
+        h('button', { class: 'ob-close', 'aria-label': 'Close', html: I.x, onclick: () => { open = false; panel.style.display = 'none'; pill.focus() } }),
       ),
     )
     if (cfg.threads && cfg.identity.userId) {
       panel.append(
         h('div', { class: 'ob-tabs' },
-          h('button', { class: 'ob-tab', 'aria-selected': view !== 'mine' ? 'true' : 'false', onclick: () => { view = 'form'; render() } }, 'New feedback'),
-          h('button', { class: 'ob-tab', 'aria-selected': view === 'mine' ? 'true' : 'false', onclick: () => { view = 'mine'; markRead(); loadMine() } }, `My feedback${unread > 0 ? ` (${unread})` : ''}`),
+          h('button', { class: 'ob-tab', 'aria-selected': view !== 'mine' ? 'true' : 'false', onclick: () => { view = 'form'; render() } }, S.newFeedback),
+          h('button', { class: 'ob-tab', 'aria-selected': view === 'mine' ? 'true' : 'false', onclick: () => { view = 'mine'; markRead(); loadMine() } }, `${S.myFeedback}${unread > 0 ? ` (${unread})` : ''}`),
         ),
       )
     }
     if (view === 'mine') { panel.append(renderMine()); return }
     if (view === 'done') { panel.append(renderDone()); return }
     panel.append(renderForm())
+    panel.append(h('div', { class: 'ob-sr-only', role: 'status', 'aria-live': 'polite' }, busy ? S.sending : ''))
     if (window.matchMedia('(pointer: fine)').matches) {
       const ta = panel.querySelector('[data-autofocus]') as HTMLElement | null
       ta?.focus()
@@ -322,36 +351,30 @@ export function init(config: WidgetConfig): OverbugInstance {
 
   const renderForm = () => {
     const body = h('div', { class: 'ob-body' })
-
-    // Comment hero: the only required field, first and focused.
     body.append(
       h('div', {},
-        h('div', { class: 'ob-label' }, 'What went wrong?'),
-        h('textarea', { class: 'ob-textarea ob-hero', placeholder: 'Describe the issue or idea...', maxlength: '5000', 'data-autofocus': '1', oninput: (e: Event) => { message = (e.target as HTMLTextAreaElement).value; saveDraft() } }, message),
+        h('div', { class: 'ob-label' }, S.whatWentWrong),
+        h('textarea', { class: 'ob-textarea ob-hero', placeholder: S.describePlaceholder, maxlength: '5000', 'data-autofocus': '1', oninput: (e: Event) => { message = (e.target as HTMLTextAreaElement).value; saveDraft() } }, message),
       ),
     )
-
-    // Capture toolbar: high-value, always visible.
     body.append(
       h('div', { class: 'ob-toolbar' },
-        h('button', { class: 'ob-tool', html: I.camera, onclick: capture }, 'Screenshot'),
-        h('button', { class: 'ob-tool', html: I.crosshair, onclick: startInspect }, 'Pick element'),
-        h('button', { class: 'ob-tool', html: I.paperclip, onclick: () => fileInput.click() }, 'Attach'),
+        h('button', { class: 'ob-tool', html: I.camera, onclick: capture }, S.screenshot),
+        h('button', { class: 'ob-tool', html: I.crosshair, onclick: startInspect }, S.pickElement),
+        h('button', { class: 'ob-tool', html: I.paperclip, onclick: () => fileInput.click() }, S.attach),
       ),
     )
-
     if (screenshot || element || attachments.length) {
       const cards = h('div', { style: 'display:flex;flex-direction:column;gap:8px' })
       if (screenshot) {
+        const actions = [h('button', { class: 'ob-link', html: I.trash, onclick: () => { screenshot = null; annotations = []; render() } }, 'Remove')]
+        if (cfg.annotate) actions.unshift(h('button', { class: 'ob-link', html: I.pen, onclick: () => renderEditor() }, S.annotate))
         cards.append(
           h('div', { class: 'ob-card' },
             h('img', { src: screenshot, alt: 'Captured screenshot' }),
             h('div', { style: 'flex:1;min-width:0' },
-              h('div', { class: 'ob-card-name' }, 'Screenshot'),
-              h('div', { class: 'ob-card-actions' },
-                h('button', { class: 'ob-link', html: I.pen, onclick: () => { annotating = true; renderAnnotate() } }, 'Annotate'),
-                h('button', { class: 'ob-link', html: I.trash, onclick: () => { screenshot = null; annotations = []; render() } }, 'Remove'),
-              ),
+              h('div', { class: 'ob-card-name' }, S.screenshot),
+              h('div', { class: 'ob-card-actions' }, ...actions),
             ),
           ),
         )
@@ -378,45 +401,60 @@ export function init(config: WidgetConfig): OverbugInstance {
       body.append(cards)
     }
 
-    // Progressive disclosure: optional metadata behind "Add details".
-    body.append(
-      h('button', { class: 'ob-disclosure', 'aria-expanded': showDetails ? 'true' : 'false', onclick: () => { showDetails = !showDetails; render() } },
-        showDetails ? 'Hide details' : 'Add details (type, severity, title, labels)',
-      ),
-    )
-    if (showDetails) {
+    if (cfg.form) {
       body.append(
-        h('div', {},
-          h('div', { class: 'ob-label' }, 'Type'),
-          h('div', { class: 'ob-chips' }, ...TYPES.map((t) =>
-            h('button', { class: 'ob-chip', 'aria-pressed': type === t ? 'true' : 'false', onclick: () => { type = t; saveDraft(); render() } }, t),
-          )),
-        ),
-        h('div', {},
-          h('div', { class: 'ob-label' }, 'Severity'),
-          h('div', { class: 'ob-chips' }, ...SEVERITIES.map((s) =>
-            h('button', { class: 'ob-chip', 'aria-pressed': severity === s ? 'true' : 'false', onclick: () => { severity = s; saveDraft(); render() } }, s),
-          )),
-        ),
-        h('div', {},
-          h('div', { class: 'ob-label' }, 'Title (optional)'),
-          h('input', { class: 'ob-input', placeholder: 'One-line summary', maxlength: '160', value: title, oninput: (e: Event) => { title = (e.target as HTMLInputElement).value; saveDraft() } }),
-        ),
-        h('div', {},
-          h('div', { class: 'ob-label' }, 'Labels (optional)'),
-          h('div', { class: 'ob-chips' }, ...labels.map((l) =>
-            h('span', { class: 'ob-chip' }, l, ' ', h('button', { class: 'ob-remove', 'aria-label': `Remove ${l}`, html: I.x, onclick: () => { labels = labels.filter((x) => x !== l); saveDraft(); render() } })),
-          )),
-        ),
-        h('div', {},
-          h('div', { class: 'ob-label' }, 'Your email (optional)'),
-          h('input', { class: 'ob-input', type: 'email', placeholder: 'you@example.com', value: email, oninput: (e: Event) => { email = (e.target as HTMLInputElement).value; saveDraft() } }),
+        h('button', { class: 'ob-disclosure', 'aria-expanded': showDetails ? 'true' : 'false', onclick: () => { showDetails = !showDetails; render() } },
+          showDetails ? S.hideDetails : S.addDetails,
         ),
       )
+      if (showDetails) {
+        body.append(
+          h('div', {},
+            h('div', { class: 'ob-label' }, S.type),
+            h('div', { class: 'ob-chips' }, ...TYPES.map((t) =>
+              h('button', { class: 'ob-chip', 'aria-pressed': type === t ? 'true' : 'false', onclick: () => { type = t; saveDraft(); render() } }, t),
+            )),
+          ),
+          h('div', {},
+            h('div', { class: 'ob-label' }, S.severity),
+            h('div', { class: 'ob-chips' }, ...SEVERITIES.map((s) =>
+              h('button', { class: 'ob-chip', 'aria-pressed': severity === s ? 'true' : 'false', onclick: () => { severity = s; saveDraft(); render() } }, s),
+            )),
+          ),
+          h('div', {},
+            h('div', { class: 'ob-label' }, S.title),
+            h('input', { class: 'ob-input', placeholder: 'One-line summary', maxlength: '160', value: title, oninput: (e: Event) => { title = (e.target as HTMLInputElement).value; saveDraft() } }),
+          ),
+          h('div', {},
+            h('div', { class: 'ob-label' }, S.labels),
+            h('div', { class: 'ob-chips' },
+              ...labels.map((l) =>
+                h('span', { class: 'ob-chip' }, l, ' ', h('button', { class: 'ob-remove', 'aria-label': `Remove ${l}`, html: I.x, onclick: () => { labels = labels.filter((x) => x !== l); saveDraft(); render() } })),
+              ),
+              h('input', {
+                class: 'ob-label-add', type: 'text', placeholder: S.addLabelPlaceholder, value: labelInput,
+                oninput: (e: Event) => { labelInput = (e.target as HTMLInputElement).value },
+                onkeydown: (e: KeyboardEvent) => {
+                  if (e.key === 'Enter' && labelInput.trim()) {
+                    const v = labelInput.trim()
+                    if (!labels.includes(v)) { labels = [...labels, v]; saveDraft() }
+                    labelInput = ''
+                    render()
+                  }
+                },
+              }),
+            ),
+          ),
+          h('div', {},
+            h('div', { class: 'ob-label' }, S.email),
+            h('input', { class: 'ob-input', type: 'email', placeholder: 'you@example.com', value: email, oninput: (e: Event) => { email = (e.target as HTMLInputElement).value; saveDraft() } }),
+          ),
+        )
+      }
     }
 
     body.append(
-      h('button', { class: 'ob-submit', disabled: !message.trim() || busy ? 'true' : null, html: busy ? I.spinner : I.send, onclick: submit }, busy ? 'Sending…' : 'Send feedback'),
+      h('button', { class: 'ob-submit', disabled: !message.trim() || busy ? 'true' : null, html: busy ? I.spinner : I.send, onclick: submit }, busy ? S.sending : S.send),
     )
     return body
   }
@@ -424,17 +462,17 @@ export function init(config: WidgetConfig): OverbugInstance {
   const renderDone = () =>
     h('div', { class: 'ob-done' },
       h('div', { class: 'ob-done-icon', html: I.check }),
-      h('div', { class: 'ob-done-title' }, 'Feedback received'),
-      h('div', { class: 'ob-done-sub' }, 'You can follow updates and reply from My feedback.'),
+      h('div', { class: 'ob-done-title' }, S.feedbackReceived),
+      h('div', { class: 'ob-done-sub' }, S.followUpdates),
       h('div', { class: 'ob-done-actions' },
-        cfg.threads && cfg.identity.userId ? h('button', { class: 'ob-btn', onclick: () => { view = 'mine'; loadMine() } }, 'View report') : null,
-        h('button', { class: 'ob-btn ob-btn-primary', onclick: () => { view = 'form'; render() } }, 'Send another'),
+        cfg.threads && cfg.identity.userId ? h('button', { class: 'ob-btn', onclick: () => { view = 'mine'; loadMine() } }, S.viewReport) : null,
+        h('button', { class: 'ob-btn ob-btn-primary', onclick: () => { view = 'form'; render() } }, S.sendAnother),
       ),
     )
 
   const renderMine = () => {
     if (threads.length === 0) {
-      return h('div', { class: 'ob-empty' }, 'No feedback yet. Replies from our team will appear here.')
+      return h('div', { class: 'ob-empty' }, S.noFeedback)
     }
     const list = h('div', { class: 'ob-body', style: 'gap:10px' })
     for (const t of threads) {
@@ -458,116 +496,85 @@ export function init(config: WidgetConfig): OverbugInstance {
           h('div', { class: 'ob-reply-meta' }, 'Support'),
         ))
       }
+      const replyInput = h('input', { class: 'ob-input', type: 'text', placeholder: S.replyPlaceholder })
+      const sendBtn = h('button', { class: 'ob-reply-send' }, S.reply)
+      sendBtn.addEventListener('click', () => {
+        const v = replyInput.value.trim()
+        if (!v) return
+        replyInput.value = ''
+        postReply(t.id, v, () => render())
+      })
+      thread.append(h('div', { class: 'ob-reply-box' }, replyInput, sendBtn))
       list.append(thread)
     }
     return list
   }
 
-  // --- crop step (before annotation) ---
-  const renderCrop = () => {
-    cropOverlay.innerHTML = ''
-    cropOverlay.style.display = 'flex'
-    const img = new Image()
-    const stage = h('div', { class: 'ob-crop-stage' })
-    const box = h('div', { class: 'ob-crop-box', style: 'display:none' })
-    stage.append(img, box)
-    cropOverlay.append(
-      h('div', { class: 'ob-annotate-head' },
-        h('div', { class: 'ob-annotate-title' }, 'Crop screenshot'),
-        h('div', { style: 'display:flex;gap:8px' },
-          h('button', { class: 'ob-btn', onclick: () => { cropOverlay.style.display = 'none'; renderAnnotate() } }, 'Skip'),
-          h('button', { class: 'ob-btn ob-btn-primary', onclick: () => applyCrop() }, 'Crop'),
-        ),
-      ),
-      h('div', { class: 'ob-annotate-body' }, stage),
-    )
-
-    let startX = 0
-    let startY = 0
-    let dragging = false
-    img.onload = () => {
-      const maxW = Math.min(1200, (window.innerWidth || 1024) - 32)
-      const maxH = Math.min(800, (window.innerHeight || 768) - 120)
-      const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight)
-      img.style.width = `${Math.round(img.naturalWidth * scale)}px`
-      img.style.height = `${Math.round(img.naturalHeight * scale)}px`
-      img.dataset.scale = String(scale)
-    }
-    img.src = screenshot ?? ''
-
-    stage.addEventListener('mousedown', (e) => {
-      const r = stage.getBoundingClientRect()
-      startX = e.clientX - r.left
-      startY = e.clientY - r.top
-      dragging = true
-      box.style.display = 'block'
-      box.style.left = `${startX}px`
-      box.style.top = `${startY}px`
-      box.style.width = '0px'
-      box.style.height = '0px'
-    })
-    stage.addEventListener('mousemove', (e) => {
-      if (!dragging) return
-      const r = stage.getBoundingClientRect()
-      const x = e.clientX - r.left
-      const y = e.clientY - r.top
-      box.style.left = `${Math.min(startX, x)}px`
-      box.style.top = `${Math.min(startY, y)}px`
-      box.style.width = `${Math.abs(x - startX)}px`
-      box.style.height = `${Math.abs(y - startY)}px`
-    })
-    stage.addEventListener('mouseup', () => { dragging = false })
-
-    const applyCrop = () => {
-      const scale = Number(img.dataset.scale || 1)
-      const bx = parseFloat(box.style.left || '0') / scale
-      const by = parseFloat(box.style.top || '0') / scale
-      const bw = parseFloat(box.style.width || '0') / scale
-      const bh = parseFloat(box.style.height || '0') / scale
-      if (bw < 4 || bh < 4) { cropOverlay.style.display = 'none'; renderAnnotate(); return }
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(bw))
-      canvas.height = Math.max(1, Math.round(bh))
-      const ctx = canvas.getContext('2d')
-      if (ctx) ctx.drawImage(img, bx, by, bw, bh, 0, 0, canvas.width, canvas.height)
-      screenshot = canvas.toDataURL('image/jpeg', 0.85)
-      cropOverlay.style.display = 'none'
-      renderAnnotate()
-    }
-  }
-
-  // --- full-screen annotation ---
-  const renderAnnotate = () => {
+  // --- one-stage crop + annotate editor ---
+  const renderEditor = () => {
     annotateOverlay.innerHTML = ''
     annotateOverlay.style.display = 'flex'
-    const doneBtn = h('button', { class: 'ob-btn ob-btn-primary', html: I.check }, 'Done')
+    const doneBtn = h('button', { class: 'ob-btn ob-btn-primary', html: I.check }, S.done)
     annotateOverlay.append(
-      h('div', { class: 'ob-annotate-head' }, h('div', { class: 'ob-annotate-title' }, 'Annotate screenshot'), doneBtn),
+      h('div', { class: 'ob-annotate-head' }, h('div', { class: 'ob-annotate-title' }, S.annotate), doneBtn),
     )
     const body = h('div', { class: 'ob-annotate-body' })
     const tools = h('div', { class: 'ob-annotate-tools' })
     const stage = h('div', { class: 'ob-annotate-stage' })
     const img = new Image()
     const canvas = document.createElement('canvas')
-    stage.append(img, canvas)
+    const cropBox = h('div', { class: 'ob-crop-box', style: 'display:none' })
+    stage.append(img, canvas, cropBox)
     body.append(tools, stage)
     annotateOverlay.append(body)
 
     let annotator: ReturnType<typeof createAnnotator> | null = null
     let tool: Tool = 'pen'
+    let color = ANNOT_COLORS[0]!
+    let size = ANNOT_SIZES[0]!
+    let cropMode = false
+    let cropStart: { x: number; y: number } | null = null
+
+    const setColor = (c: string) => { color = c; annotator?.setColor(c); rebuildTools() }
+    const setSize = (n: number) => { size = n; annotator?.setSize(n); rebuildTools() }
+    const setTool = (t: Tool) => { tool = t; annotator?.setTool(t); cropMode = false; rebuildTools() }
 
     const rebuildTools = () => {
       tools.innerHTML = ''
       for (const [t, label] of TOOLS) {
-        tools.append(h('button', { class: 'ob-atool', 'aria-pressed': tool === t ? 'true' : 'false', onclick: () => { tool = t; annotator?.setTool(t); rebuildTools() } }, label))
+        tools.append(h('button', { class: 'ob-atool', 'aria-pressed': tool === t && !cropMode ? 'true' : 'false', onclick: () => setTool(t) }, label))
       }
       for (const c of ANNOT_COLORS) {
-        tools.append(h('button', { class: 'ob-acolor', style: `background:${c}`, onclick: () => { rebuildTools() } }))
+        tools.append(h('button', { class: 'ob-aswatch', style: `background:${c}`, 'aria-label': `Color ${c}`, 'aria-pressed': color === c ? 'true' : 'false', onclick: () => setColor(c) }))
       }
+      for (const n of ANNOT_SIZES) {
+        tools.append(h('button', { class: 'ob-atool', 'aria-pressed': size === n ? 'true' : 'false', onclick: () => setSize(n) }, String(n)))
+      }
+      tools.append(h('button', { class: 'ob-atool', 'aria-pressed': cropMode ? 'true' : 'false', onclick: () => { cropMode = !cropMode; cropStart = null; cropBox.style.display = 'none'; rebuildTools() } }, S.crop))
       tools.append(h('button', { class: 'ob-atool', onclick: () => annotator?.undo() }, 'Undo'))
       tools.append(h('button', { class: 'ob-atool', onclick: () => annotator?.clear() }, 'Clear'))
     }
     rebuildTools()
+
+    const inlineText = (p: { x: number; y: number }): Promise<string> =>
+      new Promise((resolve) => {
+        const input = h('input', { class: 'ob-text-input', type: 'text', placeholder: 'Add text', style: `left:${p.x}px;top:${p.y}px` }) as HTMLInputElement
+        stage.append(input)
+        input.focus()
+        let settled = false
+        const commit = () => {
+          if (settled) return
+          settled = true
+          const t = input.value.trim()
+          input.remove()
+          resolve(t)
+        }
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') commit()
+          else if (e.key === 'Escape') { settled = true; input.remove(); resolve('') }
+        })
+        input.addEventListener('blur', commit)
+      })
 
     img.onload = () => {
       const maxW = Math.min(1200, (window.innerWidth || 1024) - 32)
@@ -579,21 +586,62 @@ export function init(config: WidgetConfig): OverbugInstance {
       img.style.height = `${hh}px`
       canvas.style.width = `${w}px`
       canvas.style.height = `${hh}px`
-      annotator = createAnnotator(canvas, { requestText: () => window.prompt?.('Annotation label') || '' })
+      stage.dataset.scale = String(scale)
+      annotator = createAnnotator(canvas, { color, size, requestText: inlineText })
       annotator.setTool(tool)
     }
     img.src = screenshot ?? ''
 
+    const stageRect = () => stage.getBoundingClientRect()
+    stage.addEventListener('mousedown', (e) => {
+      if (!cropMode) return
+      const r = stageRect()
+      cropStart = { x: e.clientX - r.left, y: e.clientY - r.top }
+      cropBox.style.display = 'block'
+      cropBox.style.left = `${cropStart.x}px`
+      cropBox.style.top = `${cropStart.y}px`
+      cropBox.style.width = '0px'
+      cropBox.style.height = '0px'
+    })
+    stage.addEventListener('mousemove', (e) => {
+      if (!cropMode || !cropStart) return
+      const r = stageRect()
+      const x = e.clientX - r.left
+      const y = e.clientY - r.top
+      cropBox.style.left = `${Math.min(cropStart.x, x)}px`
+      cropBox.style.top = `${Math.min(cropStart.y, y)}px`
+      cropBox.style.width = `${Math.abs(x - cropStart.x)}px`
+      cropBox.style.height = `${Math.abs(y - cropStart.y)}px`
+    })
+    stage.addEventListener('mouseup', () => {
+      if (!cropMode || !cropStart) return
+      const scale = Number(stage.dataset.scale || 1)
+      const bx = parseFloat(cropBox.style.left || '0') / scale
+      const by = parseFloat(cropBox.style.top || '0') / scale
+      const bw = parseFloat(cropBox.style.width || '0') / scale
+      const bh = parseFloat(cropBox.style.height || '0') / scale
+      cropStart = null
+      cropBox.style.display = 'none'
+      cropMode = false
+      rebuildTools()
+      if (bw < 4 || bh < 4) return
+      const c = document.createElement('canvas')
+      c.width = Math.max(1, Math.round(bw))
+      c.height = Math.max(1, Math.round(bh))
+      const ctx = c.getContext('2d')
+      if (ctx) ctx.drawImage(img, bx, by, bw, bh, 0, 0, c.width, c.height)
+      screenshot = c.toDataURL('image/jpeg', 0.85)
+      renderEditor()
+    })
+
     doneBtn.addEventListener('click', () => {
       annotations = annotator?.strokes() ?? []
       if (canvas.width) screenshot = canvas.toDataURL('image/jpeg', 0.8)
-      annotating = false
       annotateOverlay.style.display = 'none'
       render()
     })
   }
 
-  // --- render confirm ---
   const renderConfirm = () => {
     confirmBox.innerHTML = ''
     confirmBox.style.display = 'block'
@@ -608,16 +656,37 @@ export function init(config: WidgetConfig): OverbugInstance {
     )
   }
 
-  // --- pill click ---
+  // --- focus trap for the panel dialog ---
+  panel.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return
+    const focusables = Array.from(panel.querySelectorAll<HTMLElement>('button, input, textarea, select, [tabindex]:not([tabindex="-1"])')).filter((el) => !el.hasAttribute('disabled'))
+    if (focusables.length === 0) return
+    const first = focusables[0]!
+    const last = focusables[focusables.length - 1]!
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+  })
+
+  // --- breadcrumb listeners ---
+  document.addEventListener('click', (e) => {
+    const el = e.target as Element | null
+    if (el) pushBreadcrumb('click', elLabel(el) || el.tagName.toLowerCase())
+  }, true)
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter') pushBreadcrumb('keydown', 'Enter') }, true)
+
+  // --- pill click + escape ---
   pill.addEventListener('click', () => {
     open = !open
     panel.style.display = open ? 'flex' : 'none'
     if (open) render()
   })
 
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && open) { open = false; panel.style.display = 'none' }
-  })
+  const onEscape = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    if (open) { open = false; panel.style.display = 'none'; pill.focus() }
+    else if (annotateOverlay.style.display === 'flex') { annotateOverlay.style.display = 'none'; open = true; panel.style.display = 'flex'; render() }
+  }
+  document.addEventListener('keydown', onEscape)
 
   loadMine()
 
@@ -626,12 +695,16 @@ export function init(config: WidgetConfig): OverbugInstance {
     captureNow: startInspect,
     destroy: () => {
       host.remove()
+      overlayStyle.remove()
       highlight.remove()
       inspectPill.remove()
       confirmBox.remove()
       annotateOverlay.remove()
-      cropOverlay.remove()
       fileInput.remove()
+      document.removeEventListener('pointermove', onHover, true)
+      document.removeEventListener('pointerdown', onPick, true)
+      document.removeEventListener('contextmenu', onPick, true)
+      document.removeEventListener('keydown', onEscape)
       consoleCap?.stop()
       networkCap?.stop()
     },

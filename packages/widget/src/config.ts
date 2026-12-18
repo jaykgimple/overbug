@@ -1,4 +1,5 @@
-import type { WidgetConfig, OverbugPalette, PaletteName } from './types'
+import type { WidgetConfig, OverbugPalette, PaletteName, UiStrings } from './types'
+import { DEFAULT_STRINGS } from './strings'
 
 export interface ResolvedTheme {
   name: PaletteName | 'custom'
@@ -20,6 +21,10 @@ export interface ResolvedConfig {
   annotate: boolean
   form: boolean
   threads: boolean
+  token?: string
+  redact: string[]
+  fullPage: boolean
+  strings: UiStrings
   endpoint?: string
   onReport?: WidgetConfig['onReport']
 }
@@ -76,6 +81,10 @@ export function resolveConfig(raw: WidgetConfig): ResolvedConfig {
     annotate: raw.annotate ?? true,
     form: raw.form ?? true,
     threads: raw.threads ?? true,
+    token: raw.token,
+    redact: raw.redact ?? [],
+    fullPage: raw.fullPage ?? false,
+    strings: { ...DEFAULT_STRINGS, ...raw.strings },
     endpoint: raw.endpoint,
     onReport: raw.onReport,
   }

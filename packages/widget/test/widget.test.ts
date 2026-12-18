@@ -26,6 +26,19 @@ describe('resolveConfig', () => {
     expect(c.enableScreenshot).toBe(true)
     expect(c.form).toBe(true)
     expect(c.threads).toBe(true)
+    expect(c.fullPage).toBe(false)
+    expect(c.redact).toEqual([])
+    expect(c.strings.reportBug).toBe('Report bug')
+  })
+
+  it('resolves token, fullPage, redact and string overrides', () => {
+    const c = resolveConfig({ endpoint: '/x', token: 's3cret', fullPage: true, redact: ['.card'], strings: { reportBug: 'Signal a fault', whatWentWrong: 'What broke?' } })
+    expect(c.token).toBe('s3cret')
+    expect(c.fullPage).toBe(true)
+    expect(c.redact).toEqual(['.card'])
+    expect(c.strings.reportBug).toBe('Signal a fault')
+    expect(c.strings.whatWentWrong).toBe('What broke?')
+    expect(c.strings.labels).toBe('Labels (optional)')
   })
 
   it('resolves each named palette', () => {
@@ -64,11 +77,11 @@ describe('assembleReport', () => {
     const payload = (await assembleReport({
       cfg,
       el: document.querySelector('button'),
-      runtime: { console: [], errors: [], network: [] },
+      runtime: { console: [], errors: [], network: [], breadcrumbs: [], preInitErrors: [] },
       form: form(),
     })) as ReportPayload
 
-    expect(payload.version).toBe('0.4.0')
+    expect(payload.version).toBe('0.5.0')
     expect(payload.fingerprint?.tag).toBe('button')
     expect(payload.fingerprint?.id).toBe('cta')
     expect(payload.page.url).toBeTypeOf('string')
@@ -86,7 +99,7 @@ describe('assembleReport', () => {
     const payload = (await assembleReport({
       cfg,
       el: null,
-      runtime: { console: [], errors: [], network: [] },
+      runtime: { console: [], errors: [], network: [], breadcrumbs: [], preInitErrors: [] },
       form: form(),
     })) as ReportPayload
     expect(payload.fingerprint).toBeNull()
@@ -98,7 +111,7 @@ describe('assembleReport', () => {
     const payload = (await assembleReport({
       cfg,
       el: document.querySelector('button'),
-      runtime: { console: [], errors: [], network: [] },
+      runtime: { console: [], errors: [], network: [], breadcrumbs: [], preInitErrors: [] },
       form: form(),
     })) as ReportPayload
     expect(payload.snapshot).not.toContain('<script')

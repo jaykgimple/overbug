@@ -11,6 +11,8 @@ export interface ScreenshotOptions {
   height?: number
   scale?: number
   backgroundColor?: string
+  /** CSS selectors to hide (visibility:hidden) in the rendered image. */
+  redact?: string[]
 }
 
 const NS_SVG = 'http://www.w3.org/2000/svg'
@@ -54,6 +56,15 @@ export async function screenshotNode(
 
   const clone = node.cloneNode(true) as Element
   inlineComputedStyles(clone, node)
+
+  if (opts.redact?.length) {
+    const redacted = [clone, ...Array.from(clone.querySelectorAll('*'))]
+    for (const el of redacted) {
+      for (const s of opts.redact) {
+        try { if (el.matches(s)) (el as HTMLElement).style.visibility = 'hidden' } catch { /* skip */ }
+      }
+    }
+  }
 
   const svg = document.createElementNS(NS_SVG, 'svg')
   svg.setAttribute('xmlns', NS_SVG)

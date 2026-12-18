@@ -74,13 +74,15 @@ import { init } from '@overbug/widget'
 | `resolveConfig` | `(config: WidgetConfig) => ResolvedConfig` - defaults + validation. |
 | `assembleReport` | captures the fingerprint + screenshot + console/network/snapshot into a `ReportPayload`. |
 | `submitReport` | `(payload, cfg) => Promise<void>` - POSTs to `${cfg.endpoint}/api/reports`; throws on non-2xx. |
-| `version` | `string` - the release version (e.g. `"0.4.0"`), exposed as `Overbug.version`. |
+| `version` | `string` - the release version (e.g. `"0.5.0"`), exposed as `Overbug.version`. |
 
 `WidgetConfig`: `endpoint` (server base URL) or `onReport` (in-page handler),
 `identity` (`userId` / `email` / `role` / `qc`), `form`, `threads`, `annotate`, `enableScreenshot` /
 `enableConsole` / `enableNetwork` / `enableSnapshot`, `palette` (one of `rose` /
 `ocean` / `forest` / `amber` / `violet`), `color` (deprecated raw accent override),
-`label`, `position`.
+`label`, `position`, `token` (shared secret sent as `x-overbug-token`), `redact`
+(CSS selectors stripped from snapshot + hidden in screenshot), `fullPage`
+(capture the whole page), `strings` (partial copy overrides).
 
 ## @overbug/react - React bindings
 
@@ -107,10 +109,11 @@ import { createServer, createReportHandler, JsonStore } from '@overbug/server'
 
 `Store`: `append(report)` / `list()` / `get(id)` / `update(id, patch)` / `addReply(id, reply)`.
 
-`HandlerOptions`: `cors?`, `token?` (gates POST), `adminToken?` (gates read/triage/reply + console),
-`rateLimitPerMinute?`, `widgetBundle?` (JS served at `/widget.js`). Env via the CLI:
+`HandlerOptions`: `cors?`, `token?` (gates POST + `/api/mine`), `adminToken?` (gates read/triage/reply + console),
+`rateLimitPerMinute?`, `widgetBundle?` (JS served at `/widget.js`), `webhookUrl?`
+(fire-and-forget POST of a JSON summary on each new report). Env via the CLI:
 `OVERBUG_TOKEN`, `OVERBUG_ADMIN_TOKEN`, `OVERBUG_RATE_LIMIT`, `OVERBUG_CORS`, `OVERBUG_DATA`,
-`OVERBUG_WIDGET`, `OVERBUG_PORT`.
+`OVERBUG_WIDGET`, `OVERBUG_PORT`, `OVERBUG_WEBHOOK_URL`.
 
 ## HTTP API (REST)
 
@@ -129,11 +132,11 @@ triage reports. The widget calls `POST /api/reports`; an agent calls the rest.
 | :--- | :--- | :--- | :--- | :--- |
 | `POST` | `/api/reports` | report payload | `201 { id }` | `token` |
 | `GET` | `/api/reports` | - | `200 { reports: StoredReport[] }` | `adminToken` |
-| `GET` | `/api/reports/:id` | - | `200 { report }` | `adminToken` |
+| `GET` | `/api/reports/:id` | - | `200 { report, related, relatedCount }` | `adminToken` |
 | `PATCH` | `/api/reports/:id` | `{ status?, comment? }` | `200 { report }` | `adminToken` |
-| `POST` | `/api/reports/:id/replies` | `{ body }` | `201 { reply }` | `adminToken` |
-| `GET` | `/api/mine?userId=<id>` | - | `200 { threads: Thread[], unread }` | open |
-| `POST` | `/api/mine/read?userId=<id>` | - | `200 { success: true }` | open |
+| `POST` | `/api/reports/:id/replies` | `{ body, userId? }` | `201 { reply }` | `adminToken` or matching reporter `userId` |
+| `GET` | `/api/mine?userId=<id>` | - | `200 { threads: Thread[], unread }` | `token` (when set) |
+| `POST` | `/api/mine/read?userId=<id>` | - | `200 { success: true }` | `token` (when set) |
 
 `status` is one of `open` | `reviewed` | `resolved`. `PATCH` stamps `reviewedAt` /
 `resolvedAt` on transition, and `comment` carries the admin note (surfaced to the
@@ -145,7 +148,7 @@ returns the existing `id` instead of duplicating.
 ```bash
 # submit (what the widget does)
 curl -X POST https://host/api/reports -H 'Content-Type: application/json' \
-  -d '{"version":"0.4.0","type":"bug","message":"Pay button does nothing","clientId":"abc"}'
+  -d '{"version":"0.5.0","type":"bug","message":"Pay button does nothing","clientId":"abc"}'
 
 # list
 curl -H 'x-overbug-admin-token: TOKEN' https://host/api/reports

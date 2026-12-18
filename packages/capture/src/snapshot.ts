@@ -11,6 +11,8 @@ export interface SnapshotOptions {
   maxLength?: number
   stripScripts?: boolean
   stripEventHandlers?: boolean
+  /** CSS selectors to remove from the snapshot (best effort, simple selectors). */
+  redact?: string[]
 }
 
 const ON_ATTR = /^on/i
@@ -40,10 +42,30 @@ export function domSnapshot(node?: Element, opts: SnapshotOptions = {}): string 
   const clone = src.cloneNode(true) as Element
   const all = [clone, ...descendants(clone)]
 
+  const redacted = opts.redact ?? []
+  const matchesRedact = (el: Element): boolean => {
+    for (const s of redacted) {
+      try { if (el.matches(s)) return true } catch { /* invalid selector, skip */ }
+    }
+    return false
+  }
+
   for (const el of all) {
     if (opts.stripScripts && el.tagName.toLowerCase() === 'script') {
       el.remove()
       continue
+    }
+    if (matchesRedact(el)) {
+      el.remove()
+      continue
+    }
+    // Mask sensitive input values (passwords, emails, phone, card numbers).
+    if (el.tagName.toLowerCase() === 'input' && el.hasAttribute('value')) {
+      const type = (el.getAttribute('type') || 'text').toLowerCase()
+      const ac = (el.getAttribute('autocomplete') || '').toLowerCase()
+      if (type === 'password' || type === 'email' || type === 'tel' || type === 'number' || ac === 'email' || ac.startsWith('cc-')) {
+        el.setAttribute('value', '\u2022\u2022\u2022')
+      }
     }
     for (const a of Array.from(el.attributes)) {
       const name = a.name.toLowerCase()

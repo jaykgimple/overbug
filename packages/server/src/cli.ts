@@ -10,6 +10,7 @@ const token = process.env.OVERBUG_TOKEN || undefined
 const adminToken = process.env.OVERBUG_ADMIN_TOKEN || undefined
 const rateLimitPerMinute = process.env.OVERBUG_RATE_LIMIT ? Number(process.env.OVERBUG_RATE_LIMIT) : undefined
 const widgetPath = process.env.OVERBUG_WIDGET || undefined
+const webhookUrl = process.env.OVERBUG_WEBHOOK_URL || undefined
 
 let widgetBundle: string | undefined
 if (widgetPath) {
@@ -21,7 +22,7 @@ if (widgetPath) {
   }
 }
 
-const server = createServer(new JsonStore(file), { cors, token, adminToken, rateLimitPerMinute, widgetBundle })
+const server = createServer(new JsonStore(file), { cors, token, adminToken, rateLimitPerMinute, widgetBundle, webhookUrl })
 server.listen(port, () => {
   // eslint-disable-next-line no-console
   console.log(

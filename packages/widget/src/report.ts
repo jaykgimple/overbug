@@ -7,7 +7,7 @@ import {
 } from '@overbug/capture'
 import type { ConsoleEntry, NetworkEntry } from '@overbug/capture'
 import type { Stroke } from '@overbug/annotate'
-import type { ReportPayload, FeedbackType, Severity, Attachment } from './types'
+import type { ReportPayload, FeedbackType, Severity, Attachment, BreadcrumbEntry, PreInitError } from './types'
 import type { ResolvedConfig } from './config'
 import { VERSION } from './version'
 
@@ -15,6 +15,8 @@ export interface CollectedRuntime {
   console: ConsoleEntry[]
   errors: ConsoleEntry[]
   network: NetworkEntry[]
+  breadcrumbs: BreadcrumbEntry[]
+  preInitErrors: PreInitError[]
 }
 
 /** The reporter's form state, collected by the widget form. */
@@ -82,6 +84,8 @@ export async function assembleReport(input: BuildInput): Promise<ReportPayload> 
     email: form.email,
     attachments: form.attachments,
     clientId: form.clientId,
+    breadcrumbs: runtime.breadcrumbs,
+    preInitErrors: runtime.preInitErrors,
   }
 
   input.stopConsole?.()
@@ -96,9 +100,11 @@ export async function submitReport(payload: ReportPayload, cfg: ResolvedConfig):
     return
   }
   if (!cfg.endpoint) return
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (cfg.token) headers['x-overbug-token'] = cfg.token
   const res = await fetch(`${cfg.endpoint}/api/reports`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload),
   })
   if (!res.ok) throw new Error(`report rejected: ${res.status}`)

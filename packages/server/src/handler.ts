@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { StoredReport, Store, Reply, ReportStatus } from './types'
+import { VERSION } from './version'
 
 export interface HandlerOptions {
   /** CORS origin to allow. Defaults to '*' (any). Restrict for production. */
@@ -12,6 +13,9 @@ export interface HandlerOptions {
   rateLimitPerMinute?: number
   /** Optional widget bundle (JS) to serve at GET /widget.js. */
   widgetBundle?: string
+  /** Optional webhook URL: on every accepted new report we fire-and-forget a
+   *  JSON summary. Unset (default) = zero overhead. */
+  webhookUrl?: string
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' } as const
@@ -52,6 +56,27 @@ function payloadSummary(payload: unknown): { message: string; type: string; seve
   }
 }
 
+/** Normalize message text: lowercase, strip punctuation/whitespace, cap. */
+function normalizeMessage(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 200)
+}
+
+/** Stable per-report signature for duplicate/regression grouping. Derived from
+ *  the element fingerprint selector (falling back to id / tag) plus the
+ *  normalized message, so two reports pointing at the same element with the
+ *  same message group together. */
+function reportSignature(report: StoredReport): string {
+  const p = (report.payload ?? {}) as Record<string, unknown>
+  const fp = (typeof p.fingerprint === 'object' && p.fingerprint ? p.fingerprint : {}) as Record<string, unknown>
+  const key =
+    (typeof fp.selector === 'string' && fp.selector) ||
+    (typeof fp.id === 'string' && fp.id) ||
+    (typeof fp.tag === 'string' && fp.tag) ||
+    ''
+  const message = payloadSummary(p).message
+  return `${key}|${normalizeMessage(message)}`
+}
+
 function adminHtml(): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Overbug</title>
 <style>
@@ -62,6 +87,10 @@ header h1{font-size:15px;font-weight:700}
 #bulk span{font-size:12px;color:#71717a}
 #bulk button{font:inherit;font-size:12px;font-weight:600;padding:6px 12px;border-radius:8px;border:1px solid #d4d4d8;background:#fff;cursor:pointer}
 #bulk button.primary{background:#18181b;color:#fff;border-color:#18181b}
+#kbd{display:flex;gap:10px;align-items:center;margin-left:8px}
+#kbd b{font-size:10px;font-weight:700;color:#52525b;background:#f4f4f5;border-radius:4px;padding:1px 5px}
+#kbd span{font-size:11px;color:#71717a}
+#drift{display:none;padding:8px 16px;font-size:12px;color:#7c2d12;background:#ffedd5;border-bottom:1px solid #fed7aa}
 #board{flex:1;display:flex;gap:12px;padding:16px;overflow:hidden}
 .col{flex:1;display:flex;flex-direction:column;background:#fff;border:1px solid #e4e4e7;border-radius:12px;min-width:0}
 .col-head{padding:10px 14px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#71717a;border-bottom:1px solid #f0f0f0;display:flex;align-items:center;gap:6px}
@@ -69,6 +98,7 @@ header h1{font-size:15px;font-weight:700}
 .col-body{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
 .card{position:relative;padding:10px 12px;border:1px solid #e4e4e7;border-radius:10px;cursor:pointer;background:#fff}
 .card:hover{border-color:#c7c7cc}
+.card.sel-focus{border-color:#18181b;box-shadow:0 0 0 2px rgba(24,24,27,.28)}
 .card .sel{position:absolute;top:10px;right:10px}
 .card-title{font-size:13px;font-weight:600;padding-right:20px}
 .card-meta{display:flex;gap:8px;align-items:center;font-size:11px;color:#71717a;margin-top:4px}
@@ -96,15 +126,18 @@ textarea{width:100%;min-height:60px;margin-top:8px}
 .tpl{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .tpl button{font-size:11px;font-weight:500;padding:4px 10px;color:#52525b}
 </style></head><body>
-<header><h1>Overbug</h1><div id="bulk"><span id="bulk-n"></span><button onclick="bulk('reviewed')">Mark reviewed</button><button class="primary" onclick="bulk('resolved')">Mark resolved</button></div></header>
+<header><h1>Overbug</h1><div id="kbd"><span><b>j/k</b> select</span><span><b>Enter</b> open</span><span><b>1/2/3</b> status</span></div><div id="bulk"><span id="bulk-n"></span><button onclick="bulk('reviewed')">Mark reviewed</button><button class="primary" onclick="bulk('resolved')">Mark resolved</button></div></header>
+<div id="drift">Some reports were captured with a different widget version; they may not render exactly as captured.</div>
 <div id="board"></div>
 <div id="detail"><div class="dhead"><h2>Report</h2><button class="close" onclick="closeDetail()">Close</button></div><div class="dbody" id="dbody"></div></div>
 <script>
 const $=s=>document.querySelector(s)
 const token=new URLSearchParams(location.search).get('token')
 const api=(u,o={})=>fetch(u,{...o,headers:{...(o.headers||{}),...(token?{'x-overbug-admin-token':token}:{})}})
+const SERVER_VERSION='${VERSION}'
 let current=null
 let selected=new Set()
+let focusId=null
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const sevColor=s=>s==='critical'||s==='high'?'#dc2626':s==='medium'?'#d97706':'#16a34a'
 function card(r){
@@ -119,18 +152,44 @@ function col(status,label,reports){
   return '<div class="col" data-status="'+status+'"><div class="col-head">'+label+' <span class="count">'+items.length+'</span></div>'+
     '<div class="col-body">'+(items.length?items.map(card).join(''):'<div class="empty">None</div>')+'</div></div>'
 }
+function focusCard(id){
+  document.querySelectorAll('.card').forEach(c=>c.classList.remove('sel-focus'))
+  focusId=id||null
+  if(!id)return
+  const el=document.querySelector('.card[data-id="'+id+'"]')
+  if(el){el.classList.add('sel-focus'); el.scrollIntoView({block:'nearest'})}
+}
+async function setStatus(id,status){
+  await api('/api/reports/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status})})
+  render()
+}
 async function render(){
   const res=await api('/api/reports'); if(!res.ok)return; const d=await res.json(); const reports=d.reports||[]
+  const drift=reports.some(r=>{const v=r.payload&&r.payload.version; return v!=null&&v!==SERVER_VERSION})
+  $('#drift').style.display=drift?'block':'none'
   $('#board').innerHTML=col('open','Open',reports)+col('reviewed','Reviewed',reports)+col('resolved','Resolved',reports)
   document.querySelectorAll('.card').forEach(c=>{
-    c.addEventListener('click',e=>{ if(e.target.classList.contains('sel'))return; load(c.dataset.id) })
+    c.addEventListener('click',e=>{ if(e.target.classList.contains('sel'))return; focusCard(c.dataset.id); load(c.dataset.id) })
     c.querySelector('.sel').addEventListener('change',e=>{
       if(e.target.checked)selected.add(c.dataset.id); else selected.delete(c.dataset.id)
       $('#bulk').style.display=selected.size?'flex':'none'
       $('#bulk-n').textContent=selected.size+' selected'
     })
   })
+  if(focusId&&document.querySelector('.card[data-id="'+focusId+'"]'))focusCard(focusId)
+  else if(document.querySelector('.card'))focusCard(document.querySelector('.card').dataset.id)
 }
+document.addEventListener('keydown',e=>{
+  if(e.target&&['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return
+  if(e.key==='Escape'){closeDetail();return}
+  const ids=[...document.querySelectorAll('.card')].map(c=>c.dataset.id)
+  if(!ids.length)return
+  let idx=focusId?ids.indexOf(focusId):-1
+  if(e.key==='j'||e.key==='ArrowDown'){e.preventDefault(); idx=idx<0?0:Math.min(idx+1,ids.length-1); focusCard(ids[idx])}
+  else if(e.key==='k'||e.key==='ArrowUp'){e.preventDefault(); idx=idx<0?ids.length-1:Math.max(idx-1,0); focusCard(ids[idx])}
+  else if(e.key==='Enter'){if(focusId)load(focusId)}
+  else if(e.key==='1'||e.key==='2'||e.key==='3'){if(focusId)setStatus(focusId,e.key==='1'?'open':e.key==='2'?'reviewed':'resolved')}
+})
 async function load(id){
   const r=await api('/api/reports/'+id); if(!r.ok)return; const d=await r.json(); current=d.report
   const s=current.payload||{}; const page=(s.page&&s.page.path)||''; const el=s.fingerprint
@@ -181,7 +240,35 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
   const adminToken = opts.adminToken || null
   const limit = opts.rateLimitPerMinute ?? 0
   const widgetBundle = opts.widgetBundle || null
+  const webhookUrl = opts.webhookUrl || process.env.OVERBUG_WEBHOOK_URL || null
   const hits = new Map<string, number[]>()
+
+  /** Fire-and-forget a JSON summary of a new report. Never awaited and never
+   *  throws into the request path; a short timeout caps the background fetch. */
+  const fireWebhook = (report: StoredReport): void => {
+    if (!webhookUrl) return
+    const s = payloadSummary(report.payload)
+    const payload = JSON.stringify({
+      id: report.id,
+      message: s.message,
+      type: s.type,
+      severity: s.severity,
+      title: s.title,
+      email: s.email,
+      page: s.page,
+      receivedAt: report.receivedAt,
+    })
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 5000)
+    fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal: controller.signal,
+    })
+      .catch(() => undefined)
+      .finally(() => clearTimeout(timer))
+  }
 
   const authorized = (req: import('node:http').IncomingMessage): boolean =>
     !token || req.headers['authorization'] === `Bearer ${token}` || req.headers['x-overbug-token'] === token
@@ -251,6 +338,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
         lastUserViewedAt: null, replies: [],
       }
       await store.append(report)
+      fireWebhook(report)
       json(res, 201, { id })
       return
     }
@@ -271,7 +359,12 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
         if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
         const report = await store.get(id)
         if (!report) { json(res, 404, { error: 'not found' }); return }
-        json(res, 200, { report })
+        const signature = reportSignature(report)
+        const related = (await store.list())
+          .filter((r) => r.id !== report.id && reportSignature(r) === signature)
+          .map((r) => ({ id: r.id, receivedAt: r.receivedAt, status: r.status }))
+          .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))
+        json(res, 200, { report, related, relatedCount: related.length })
         return
       }
       if (method === 'PATCH' && !isReply) {
@@ -293,14 +386,25 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
         return
       }
       if (method === 'POST' && isReply) {
-        if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
         let body: Record<string, unknown> = {}
         try { body = JSON.parse(await readBody(req)) } catch { json(res, 400, { error: 'invalid JSON' }); return }
         const text = typeof body.body === 'string' ? body.body.trim() : ''
         if (!text) { json(res, 400, { error: 'reply text required' }); return }
         const report = await store.get(id)
         if (!report) { json(res, 404, { error: 'not found' }); return }
-        const reply: Reply = { id: randomUUID(), body: text.slice(0, 4000), authorName: 'Support', createdAt: new Date().toISOString() }
+        let authorName: string
+        if (adminAuthorized(req, url)) {
+          authorName = 'Support'
+        } else {
+          const meta = (report.payload as Record<string, unknown>)?.meta
+          const reportUserId = (typeof meta === 'object' && meta ? meta as Record<string, unknown> : {})?.userId
+          if (typeof body.userId === 'string' && reportUserId === body.userId) {
+            authorName = typeof body.authorName === 'string' && body.authorName.trim() ? body.authorName.trim().slice(0, 200) : 'Reporter'
+          } else {
+            json(res, 401, { error: 'unauthorized' }); return
+          }
+        }
+        const reply: Reply = { id: randomUUID(), body: text.slice(0, 4000), authorName, createdAt: new Date().toISOString() }
         await store.addReply(id, reply)
         json(res, 201, { reply })
         return
@@ -309,6 +413,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
 
     // my feedback (threads + unread)
     if (method === 'GET' && path === '/api/mine') {
+      if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
       const userId = url.searchParams.get('userId')
       if (!userId) { json(res, 400, { error: 'userId required' }); return }
       const reports = (await store.list()).filter((r) => (r.payload as Record<string, unknown>)?.meta && ((r.payload as Record<string, unknown>).meta as Record<string, unknown>)?.userId === userId)
@@ -324,6 +429,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
     }
 
     if (method === 'POST' && path === '/api/mine/read') {
+      if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
       const userId = url.searchParams.get('userId')
       if (!userId) { json(res, 400, { error: 'userId required' }); return }
       const reports = (await store.list()).filter((r) => (r.payload as Record<string, unknown>)?.meta && ((r.payload as Record<string, unknown>).meta as Record<string, unknown>)?.userId === userId)

@@ -122,7 +122,7 @@ on with zero round-trips.
 ## The library is one script tag
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.4.0/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.0/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://feedback.example.com',   // your Overbug server
@@ -250,7 +250,7 @@ Environment:
 
 ```ts
 {
-  version: '0.4.0',
+  version: '0.5.0',
   meta: { userId, email, role, qc },
   page: { url, referrer, userAgent, viewport, lang, timezone, timestamp },
   fingerprint: { tag, id, className, role, ariaLabel, text, selector, selectorFallbacks, component, context, resolved },

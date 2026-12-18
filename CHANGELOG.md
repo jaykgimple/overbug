@@ -3,6 +3,46 @@
 All notable changes to Overbug, hand-maintained (SemVer). Overbug is not published
 to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 
+## 0.5.0 (2026-12-18) - the design-bar pass
+
+A full pass against a fresh design critique. Several shipped-but-dead features
+were fixed, and both widget and server gained missing capabilities. Backward
+compatible (new options are additive; `/api/mine` auth only activates when a
+token is configured).
+
+### Widget
+
+- **Dead config now wired.** `position` (four corners), `label`, `annotate`, and
+  `form` were resolved but never applied; they now actually work.
+- **Add labels.** The form has an input to add labels (enter-to-add), not just
+  remove them.
+- **Reporter reply.** "My feedback" now has a live reply box, and the server
+  accepts a reply whose `userId` matches the report.
+- **Working annotation.** Color + stroke-size swatches now drive the annotator;
+  inline draggable text replaces `window.prompt()`. Crop and annotate merge into
+  one stage (crop is a tool, not a forced screen).
+- **Full-page capture** via `fullPage: true`.
+- **Touch-first picker** (pointer events).
+- **Breadcrumbs + pre-init errors** ride on every report (a `window.__overbugPre`
+  snippet captures errors from before the bundle loads).
+- **WCAG 2.2 AA.** `:focus-visible`, focus trap + return, an `aria-live` status
+  region, raised reply-meta contrast, and `prefers-color-scheme` dark support.
+- **Privacy.** `redact` selectors strip content from the snapshot and hide it in
+  the screenshot; password/email/phone/card inputs auto-mask; a `token` is sent
+  as `x-overbug-token`.
+- **i18n `strings`** catalog overridable per install.
+- **Fixed an unstyled-overlay bug.** Overlay CSS now injects into the page (the
+  overlays escape the Shadow DOM).
+
+### Server
+
+- **Hardened store.** A serialized write queue plus an in-memory index (no O(n)
+  re-parse, no lost replies under concurrency).
+- **`/api/mine` auth** when a token is configured.
+- **Reporter reply**, an optional **`OVERBUG_WEBHOOK_URL`** outbound hook, and
+  **duplicate/regression grouping** on report detail.
+- **Keyboard triage + version-drift banner** in the admin console.
+
 ## 0.4.0 (2026-12-18) - version stamp + update helper
 
 - **`Overbug.version`.** The bundle now exposes its release version as

@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createReportHandler, JsonStore } from '../src/index'
+import { createReportHandler, JsonStore, type StoredReport } from '../src/index'
 
 let server: Server
 let base: string
@@ -179,5 +179,185 @@ describe('rate limiting', () => {
     expect(first.status).toBe(201)
     const second = await fetch(`${base}/api/reports`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report({ clientId: 'r2' })) })
     expect(second.status).toBe(429)
+  })
+})
+
+describe('store write queue', () => {
+  let qdir: string
+  let qstore: JsonStore
+  beforeAll(async () => {
+    qdir = await mkdtemp(join(tmpdir(), 'overbug-queue-'))
+    qstore = new JsonStore(join(qdir, 'q.jsonl'))
+  })
+  afterAll(async () => { await rm(qdir, { recursive: true, force: true }) })
+
+  const stored = (id: string): StoredReport => ({
+    id,
+    receivedAt: new Date().toISOString(),
+    payload: { message: 'msg', meta: { userId: 'u1' } },
+    status: 'open',
+    comment: null,
+    reviewedBy: null,
+    reviewedAt: null,
+    resolvedAt: null,
+    lastUserViewedAt: null,
+    replies: [],
+  })
+
+  it('serializes concurrent addReply so no reply is dropped', async () => {
+    await qstore.append(stored('q1'))
+    await Promise.all(
+      Array.from({ length: 25 }, (_, i) =>
+        qstore.addReply('q1', { id: `r${i}`, body: `reply ${i}`, authorName: 'Support', createdAt: new Date().toISOString() }),
+      ),
+    )
+    const got = await qstore.get('q1')
+    expect(got?.replies.length).toBe(25)
+  })
+
+  it('serializes concurrent update without corrupting the store', async () => {
+    await qstore.append(stored('q2'))
+    await Promise.all([
+      qstore.update('q2', { status: 'reviewed' }),
+      qstore.update('q2', { comment: 'a' }),
+      qstore.update('q2', { status: 'resolved' }),
+    ])
+    const got = await qstore.get('q2')
+    expect(got?.status).toBe('resolved')
+    expect(got?.comment).toBe('a')
+  })
+})
+
+describe('mine auth gating', () => {
+  let srv: Server
+  let base: string
+
+  beforeAll(async () => {
+    srv = nodeCreateServer(createReportHandler(new JsonStore(join(dir, 'mine.jsonl')), { token: 'sekrit' }))
+    srv.listen(0)
+    await once(srv, 'listening')
+    base = `http://localhost:${(srv.address() as { port: number }).port}`
+  })
+  afterAll(() => srv.close())
+
+  it('rejects /api/mine without the token (401)', async () => {
+    expect((await fetch(`${base}/api/mine?userId=u1`)).status).toBe(401)
+  })
+
+  it('rejects /api/mine/read without the token (401)', async () => {
+    expect((await fetch(`${base}/api/mine/read?userId=u1`, { method: 'POST' })).status).toBe(401)
+  })
+
+  it('allows /api/mine with the token header', async () => {
+    const res = await fetch(`${base}/api/mine?userId=u1`, { headers: { 'x-overbug-token': 'sekrit' } })
+    expect(res.status).toBe(200)
+  })
+
+  it('allows /api/mine/read with the token header', async () => {
+    const res = await fetch(`${base}/api/mine/read?userId=u1`, { method: 'POST', headers: { 'x-overbug-token': 'sekrit' } })
+    expect(res.status).toBe(200)
+  })
+})
+
+describe('mine open when token unset', () => {
+  let srv: Server
+  let base: string
+
+  beforeAll(async () => {
+    srv = nodeCreateServer(createReportHandler(new JsonStore(join(dir, 'mine-open.jsonl'))))
+    srv.listen(0)
+    await once(srv, 'listening')
+    base = `http://localhost:${(srv.address() as { port: number }).port}`
+  })
+  afterAll(() => srv.close())
+
+  it('keeps /api/mine open when no token is configured', async () => {
+    const res = await fetch(`${base}/api/mine?userId=u1`)
+    expect(res.status).toBe(200)
+  })
+})
+
+describe('reporter reply', () => {
+  let srv: Server
+  let base: string
+  let store: JsonStore
+  let reportId: string
+
+  beforeAll(async () => {
+    store = new JsonStore(join(dir, 'reply.jsonl'))
+    srv = nodeCreateServer(createReportHandler(store, { adminToken: 'admin-secret' }))
+    srv.listen(0)
+    await once(srv, 'listening')
+    base = `http://localhost:${(srv.address() as { port: number }).port}`
+    const res = await fetch(`${base}/api/reports`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report({ clientId: 'rp1' })) })
+    reportId = ((await res.json()) as { id: string }).id
+  })
+  afterAll(() => srv.close())
+
+  const reply = (body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${base}/api/reports/${reportId}/replies`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
+
+  it('lets an admin reply (authorName Support)', async () => {
+    const res = await reply({ body: 'thanks for the report' }, { 'x-overbug-admin-token': 'admin-secret' })
+    expect(res.status).toBe(201)
+    const d = (await res.json()) as { reply: { authorName: string } }
+    expect(d.reply.authorName).toBe('Support')
+  })
+
+  it('lets the matching reporter reply (authorName Reporter)', async () => {
+    const res = await reply({ body: 'here is more info', userId: 'u1' })
+    expect(res.status).toBe(201)
+    const d = (await res.json()) as { reply: { authorName: string } }
+    expect(d.reply.authorName).toBe('Reporter')
+  })
+
+  it('honors a reporter-supplied authorName', async () => {
+    const res = await reply({ body: 'still me', userId: 'u1', authorName: 'Alice' })
+    expect(res.status).toBe(201)
+    const d = (await res.json()) as { reply: { authorName: string } }
+    expect(d.reply.authorName).toBe('Alice')
+  })
+
+  it('rejects a non-matching userId (401)', async () => {
+    expect((await reply({ body: 'impersonating', userId: 'evil' })).status).toBe(401)
+  })
+
+  it('rejects a reply with no userId and no admin auth (401)', async () => {
+    expect((await reply({ body: 'no identity' })).status).toBe(401)
+  })
+
+  it('rejects an empty reply body (400)', async () => {
+    const res = await reply({ body: '   ', userId: 'u1' })
+    expect(res.status).toBe(400)
+  })
+})
+
+describe('duplicate/regression grouping', () => {
+  let srv: Server
+  let base: string
+  let r1: string
+
+  beforeAll(async () => {
+    srv = nodeCreateServer(createReportHandler(new JsonStore(join(dir, 'group.jsonl'))))
+    srv.listen(0)
+    await once(srv, 'listening')
+    base = `http://localhost:${(srv.address() as { port: number }).port}`
+    const post = (o: Record<string, unknown>) =>
+      fetch(`${base}/api/reports`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report(o)) })
+    r1 = ((await (await post({ clientId: 'gp1', fingerprint: { selector: '#buy' } })).json()) as { id: string }).id
+    await post({ clientId: 'gp2', fingerprint: { selector: '#buy' } })
+    await post({ clientId: 'gp3', fingerprint: { selector: '#buy' }, message: 'a totally different message' })
+  })
+  afterAll(() => srv.close())
+
+  it('returns a related list of same-signature reports (oldest first)', async () => {
+    const res = await fetch(`${base}/api/reports/${r1}`)
+    expect(res.status).toBe(200)
+    const d = (await res.json()) as { related: { id: string; receivedAt: string; status: string }[]; relatedCount: number }
+    expect(d.relatedCount).toBe(1)
+    expect(d.related).toHaveLength(1)
+    expect(d.related[0]!.id).toMatch(/^[0-9a-f]{12}$/)
+    expect(d.related[0]!.status).toBe('open')
+    expect(typeof d.related[0]!.receivedAt).toBe('string')
   })
 })
