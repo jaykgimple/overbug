@@ -764,7 +764,7 @@ var Overbug = (() => {
   }
 
   // src/version.ts
-  var VERSION = "0.5.0";
+  var VERSION = "0.5.1";
 
   // src/report.ts
   async function assembleReport(input) {
@@ -929,6 +929,7 @@ var Overbug = (() => {
       if (e.button !== 0 && e.pointerType === "mouse") return;
       const p = localPoint(e);
       if (tool === "text") {
+        e.preventDefault();
         const label = opts.requestText ? Promise.resolve(opts.requestText(p)).then((t) => {
           if (t) {
             const s = newStroke("text", color, size, p, t);
