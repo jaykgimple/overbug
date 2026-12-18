@@ -26,7 +26,8 @@ var Overbug = (() => {
     generateClientId: () => generateClientId,
     init: () => init,
     resolveConfig: () => resolveConfig,
-    submitReport: () => submitReport
+    submitReport: () => submitReport,
+    version: () => VERSION
   });
 
   // src/config.ts
@@ -691,6 +692,9 @@ var Overbug = (() => {
     });
   }
 
+  // src/version.ts
+  var VERSION = "0.4.0";
+
   // src/report.ts
   async function assembleReport(input) {
     const { cfg, el, runtime, form } = input;
@@ -707,7 +711,7 @@ var Overbug = (() => {
       screenshotNote = "screenshot disabled";
     }
     const payload = {
-      version: "0.3.0",
+      version: VERSION,
       meta: cfg.identity,
       page,
       fingerprint: fp,
