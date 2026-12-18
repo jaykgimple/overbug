@@ -169,6 +169,28 @@ Load `@overbug/widget` as an IIFE (`dist/index.global.js`, zero deps) and call
 `Overbug.init`. It mounts a floating bug pill that opens a comment-first form
 with a capture toolbar (screenshot, element picker, attachments).
 
+### Theming (palettes)
+
+Five accent palettes are built in; pick one with `palette`:
+
+| Palette | Accent | Hover | Soft |
+| --- | --- | --- | --- |
+| `rose` (default) | `#e11d48` | `#be123c` | `#ffe4e6` |
+| `ocean` | `#0369a1` | `#075985` | `#e0f2fe` |
+| `forest` | `#15803d` | `#166534` | `#dcfce7` |
+| `amber` | `#f59e0b` | `#d97706` | `#fef3c7` |
+| `violet` | `#6d28d9` | `#5b21b6` | `#ede9fe` |
+
+```html
+<script>
+  Overbug.init({ endpoint: '...', palette: 'ocean' })
+</script>
+```
+
+Every palette holds WCAG AA contrast for the text that sits on the accent.
+The full config reference (position, identity, capture toggles, the deprecated
+`color` override, and more) is in [`docs/INSTALL.md`](docs/INSTALL.md#2-configure).
+
 ### React
 
 ```tsx
