@@ -10,6 +10,25 @@ receiver and you get a complete triage console (status, admin notes, replies)
 backed by a durable JSON-lines store. Everything is structured JSON, so a human
 **or an AI agent** can triage a report without re-deriving where the bug lives.
 
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph app["Your app"]
+        Pill["Floating bug pill"] --> Form["Comment-first form"] --> Cap["Screenshot / element / files"] --> Submit["Submit"]
+    end
+    subgraph srv["@overbug/server (self-hosted)"]
+        Server["Report receiver"]
+        Store[("JSON-lines store")]
+        Admin["Kanban console"]
+        Server --> Store
+        Server --> Admin
+    end
+    Submit -->|"POST /api/reports"| Server
+    Admin -->|"status + reply"| Mine["My feedback"]
+    Mine -.->|"unread badge"| Pill
+```
+
 ## Screenshots
 
 The floating bug pill, the comment-first form, and the triage console:
