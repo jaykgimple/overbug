@@ -33,6 +33,17 @@ browsers*. Three things matter:
 - `pnpm typecheck`, `pnpm test`, `pnpm build`
 - `pnpm audit` (zero known vulnerabilities required)
 
+## Security loop (per release)
+
+Every release is preceded by a **security loop**: a fan-out of security agents
+auditing the codebase against OWASP ASVS v4 L2, the API Security Top 10, and the
+Web Top 10 (XSS, prototype pollution, CSRF, CORS, BOLA/BFLA, mass assignment,
+rate limiting, crypto, sensitive-data exposure, security headers). Findings are
+closed by a builder and the agents re-run until every one reports PASS. The
+automated gate (`pnpm audit` + typecheck + test + build) is enforced by
+`./scripts/release.sh`; the agent-driven audit is run by the maintainer before
+releasing.
+
 ## Zero runtime dependencies
 
 All packages ship with zero runtime dependencies (build/test tooling is

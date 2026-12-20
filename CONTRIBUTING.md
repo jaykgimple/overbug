@@ -37,8 +37,11 @@ Major updates are left as `proposed` for deliberate triage.
 
 ## Releasing
 
-Cut a release with `./scripts/release.sh vX.Y.Z` (rebuilds the CDN bundle,
-commits, tags, and pushes). The version stamp lives in
-`packages/widget/src/report.ts`, and the `@vX.Y.Z` pins in `README.md`,
+Before cutting a release, run the **security loop** (an agent fan-out over OWASP
+ASVS L2 / API Top 10 / Web Top 10) and confirm every agent passes. Then cut the
+release with `./scripts/release.sh vX.Y.Z`, which enforces the automated gate
+(`pnpm audit` + typecheck + test + build) before rebuilding the CDN bundle,
+committing, tagging, pushing, and creating the GitHub release. The version stamp
+lives in `packages/widget/src/report.ts`, and the `@vX.Y.Z` pins in `README.md`,
 `docs/INSTALL.md`, and `cdn/README.md`; keep them in sync with the tag or the
 CDN pins dangle.

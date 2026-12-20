@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Overbug release helper: rebuild the CDN bundle, commit, tag, and push.
+# Overbug release helper: security gate -> rebuild -> commit -> tag -> push -> GitHub release.
 # Usage: ./scripts/release.sh vX.Y.Z   (run from the repo root)
+#
+# PREREQUISITE: run the security loop (agent fan-out over OWASP ASVS L2 / API
+# Top 10 / Web Top 10) and confirm every agent PASSES before releasing. This
+# script enforces the automated gate (audit + typecheck + test + build) but the
+# agent-driven audit is a manual step the coordinator runs first.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -17,10 +22,16 @@ esac
 
 VERSION="${TAG#v}"
 
-echo "== 1/4 rebuild the widget bundle =="
+echo "== 1/6 security gate (audit + typecheck + test + build) =="
+pnpm audit || { echo "error: pnpm audit found vulnerabilities; fix before releasing" >&2; exit 1; }
+pnpm run typecheck
+pnpm run test
+pnpm run build
+
+echo "== 2/6 rebuild the widget bundle =="
 pnpm --filter @overbug/widget build
 
-echo "== 2/4 copy the IIFE bundle into the tracked cdn/ path =="
+echo "== 3/6 copy the IIFE bundle into the tracked cdn/ path =="
 cp packages/widget/dist/index.global.js cdn/overbug.global.js
 
 if ! grep -q "$VERSION" cdn/overbug.global.js; then
@@ -28,16 +39,16 @@ if ! grep -q "$VERSION" cdn/overbug.global.js; then
   exit 1
 fi
 
-echo "== 3/4 commit + tag =="
+echo "== 4/6 commit + tag =="
 git add cdn/overbug.global.js
 git commit -m "Release $TAG: rebuild CDN bundle" || echo "(no changes to commit, continuing)"
 git tag "$TAG"
 
-echo "== 4/5 push =="
+echo "== 5/6 push =="
 git push
 git push --tags
 
-echo "== 5/5 create the GitHub release =="
+echo "== 6/6 create the GitHub release =="
 if command -v gh >/dev/null 2>&1; then
   NOTES_FILE="$(mktemp)"
   # Pull this version's CHANGELOG section (header + body up to the next "## ").
