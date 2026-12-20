@@ -122,7 +122,7 @@ on with zero round-trips.
 ## The library is one script tag
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.1/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.2/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://feedback.example.com',   // your Overbug server

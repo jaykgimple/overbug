@@ -10,7 +10,7 @@ opens: comment-first, with screen capture, an element picker, attachments, and a
 from the CDN or vendor it into your own assets.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.1/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.2/cdn/overbug.global.js"></script>
 <script>
   Overbug.init({
     endpoint: 'https://feedback.example.com',   // your Overbug server base URL
@@ -31,7 +31,7 @@ integration; pin the `@vX.Y.Z` tag so a future change never silently changes
 your widget.
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.1/cdn/overbug.global.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/jaykgimple/overbug@v0.5.2/cdn/overbug.global.js"></script>
 ```
 
 **B. Self-host (vendor).** Copy the built bundle into your own `public/` and
