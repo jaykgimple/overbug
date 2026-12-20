@@ -33,14 +33,45 @@ git add cdn/overbug.global.js
 git commit -m "Release $TAG: rebuild CDN bundle" || echo "(no changes to commit, continuing)"
 git tag "$TAG"
 
-echo "== 4/4 push =="
+echo "== 4/5 push =="
 git push
 git push --tags
 
+echo "== 5/5 create the GitHub release =="
+if command -v gh >/dev/null 2>&1; then
+  NOTES_FILE="$(mktemp)"
+  # Pull this version's CHANGELOG section (header + body up to the next "## ").
+  awk -v ver="$VERSION" '
+    $0 ~ ("^## " ver " ") { found=1; print; next }
+    found && /^## / { exit }
+    found { print }
+  ' CHANGELOG.md > "$NOTES_FILE"
+  # A short title suffix from the header ("## 0.5.1 (date) - <desc>").
+  DESC="$(awk -v ver="$VERSION" '
+    $0 ~ ("^## " ver " ") {
+      line = $0
+      sub(/^## [0-9]+\.[0-9]+\.[0-9]+ \([^)]*\) - /, "", line)
+      print line
+      exit
+    }
+  ' CHANGELOG.md)"
+  TITLE="$TAG${DESC:+ - $DESC}"
+  if [ -s "$NOTES_FILE" ]; then
+    gh release create "$TAG" --title "$TITLE" --notes-file "$NOTES_FILE" --latest
+  else
+    echo "warning: no CHANGELOG section for $VERSION; creating the release without notes" >&2
+    gh release create "$TAG" --title "$TITLE" --latest
+  fi
+  rm -f "$NOTES_FILE"
+else
+  echo "warning: gh CLI not found; skipping the GitHub release (tag pushed only)" >&2
+fi
+
 cat <<EOF
 
-Released $TAG. Finish by:
+Released $TAG (tag + GitHub release). Finish by:
   1. bumping the version stamp in packages/widget/src/version.ts if needed
   2. updating the @$TAG pins in README.md, docs/INSTALL.md, and cdn/README.md
-  3. adding a CHANGELOG entry
+  3. adding a CHANGELOG entry (add it BEFORE running this script so the release
+     notes are captured; otherwise the release is created without notes)
 EOF
