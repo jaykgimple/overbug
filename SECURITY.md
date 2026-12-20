@@ -61,3 +61,23 @@ All packages ship with zero runtime dependencies (build/test tooling is
   display; report data is never interpolated into server HTML.
 
 Put it behind your reverse proxy (HTTPS + your own auth) for anything public.
+
+### Shared-token model (`/api/mine` is best-effort, not per-user auth)
+
+Overbug has **no user store**: `userId` is *self-asserted* by the widget (it is
+stored on the report and echoed back by the client on reply/read requests).
+`OVERBUG_TOKEN` is a single **site-wide anti-abuse** secret. It proves "this
+request came from a host with the shared token", nothing more. It is **not**
+per-user authentication. Consequences to plan around:
+
+- `GET /api/mine?userId=...` returns any user's threads to anyone who can pass
+  the shared token check (or anyone at all, when `OVERBUG_TOKEN` is unset). Its
+  IDOR is inherent: the server has no account table to check the caller
+  against.
+- Reply attribution for reporters also trusts the same self-asserted `userId`
+  matched against the one stored on the report.
+
+If your host needs true per-user privacy (one user must not read another's
+threads), **implement your own per-user auth and issue per-user tokens** in
+front of the receiver. The built-in token is anti-abuse only, not access
+control.

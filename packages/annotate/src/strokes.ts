@@ -13,7 +13,7 @@ export function newStroke(
   text?: string,
 ): Stroke {
   counter += 1
-  return { id: `stroke-${counter}-${Date.now()}`, tool, color, size, points: [start], text }
+  return { id: randomStrokeId(), tool, color, size, points: [start], text }
 }
 
 /** Serialize strokes to a compact JSON string (stable field order). */

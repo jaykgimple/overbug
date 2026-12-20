@@ -9,7 +9,7 @@ export interface HandlerOptions {
   token?: string
   /** Optional admin secret for triage/reply/admin-console. When unset, admin is open. */
   adminToken?: string
-  /** Max POSTs per minute per IP. 0 / omitted = unlimited. */
+  /** Max POSTs per minute per IP. Defaults to 30; set 0 to disable. */
   rateLimitPerMinute?: number
   /** Optional widget bundle (JS) to serve at GET /widget.js. */
   widgetBundle?: string
@@ -18,7 +18,7 @@ export interface HandlerOptions {
   webhookUrl?: string
 }
 
-const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' } as const
+const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } as const
 const VALID_STATUS: ReportStatus[] = ['open', 'reviewed', 'resolved']
 
 async function readBody(req: import('node:http').IncomingMessage, cap = 8 * 1024 * 1024): Promise<string> {
@@ -198,7 +198,7 @@ async function load(id){
   $('#dbody').innerHTML='<div class="meta"><span>#'+esc(current.id)+'</span><span>'+esc(current.status)+'</span><span>'+esc(s.severity)+'</span><span>'+esc(s.type)+'</span><span>'+new Date(current.receivedAt).toLocaleString()+'</span></div>'+
     '<h2 style="font-size:16px;margin-bottom:8px">'+esc(s.title||s.message||'(no message)')+'</h2>'+
     (s.message?'<div class="msg"></div>':'')+
-    (typeof s.screenshot==='string'&&s.screenshot.startsWith('data:image/')?'<img class="shot" src="'+esc(s.screenshot)+'">':'')+
+    (typeof s.screenshot==='string'&&/^data:image\\/(png|jpe?g|webp|gif);base64,/i.test(s.screenshot)?'<img class="shot" src="'+esc(s.screenshot)+'">':'')+
     (el?'<div class="section">Selected element</div><div class="env">'+esc(el.tag)+(el.id?'#'+esc(el.id):'')+' · '+esc(el.selector||'')+'</div>':'')+
     '<div class="section">Environment</div><div class="env">'+(page?'Page: '+esc(page)+'<br>':'')+(s.meta&&s.meta.email?'Reporter: '+esc(s.meta.email)+'<br>':'')+'</div>'+
     '<div class="section">Replies</div><div id="replies"></div>'+
@@ -240,10 +240,25 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
   const cors = opts.cors ?? '*'
   const token = opts.token || null
   const adminToken = opts.adminToken || null
-  const limit = opts.rateLimitPerMinute ?? 0
+  const limit = opts.rateLimitPerMinute ?? 30
   const widgetBundle = opts.widgetBundle || null
   const webhookUrl = opts.webhookUrl || process.env.OVERBUG_WEBHOOK_URL || null
   const hits = new Map<string, number[]>()
+
+  // Prune expired timestamps so the hits map does not grow without bound for
+  // IPs that stopped sending once their window lapses. Unref'd so it never
+  // holds the process open (short-lived CLIs, test fixtures).
+  if (limit) {
+    const sweep = setInterval(() => {
+      const cutoff = Date.now() - 60_000
+      for (const [ip, arr] of hits) {
+        const kept = arr.filter((t) => t >= cutoff)
+        if (kept.length === 0) hits.delete(ip)
+        else hits.set(ip, kept)
+      }
+    }, 60_000)
+    sweep.unref()
+  }
 
   /** Fire-and-forget a JSON summary of a new report. Never awaited and never
    *  throws into the request path; a short timeout caps the background fetch. */
@@ -306,14 +321,21 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
     return tokenMatches(bearer(req), adminToken) || tokenMatches(headerStr(req, 'x-overbug-admin-token'), adminToken)
   }
 
-  const overLimit = (ip: string): boolean => {
-    if (!limit) return false
+  /** Record a hit for `ip` and return the number of seconds the client should
+   *  back off (0 = not rate limited). Retry-After is derived from the oldest
+   *  in-window timestamp so it reflects when the next slot actually frees up,
+   *  clamped to a sane 1..60s range. */
+  const overLimit = (ip: string): number => {
+    if (!limit) return 0
     const now = Date.now()
     const arr = (hits.get(ip) ?? []).filter((t) => now - t < 60_000)
-    if (arr.length === 0) hits.delete(ip)
     arr.push(now)
     hits.set(ip, arr)
-    return arr.length > limit
+    if (arr.length <= limit) return 0
+    // arr is ordered ascending (timestamps always increase), so arr[0] is the
+    // oldest entry still inside the trailing window.
+    const oldest = arr[0]!
+    return Math.min(60, Math.max(1, Math.ceil((oldest + 60_000 - now) / 1000)))
   }
 
   const json = (res: import('node:http').ServerResponse, status: number, body: unknown) => {
@@ -324,6 +346,8 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
   return async (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
 
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname
@@ -341,8 +365,8 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
 
     if (corsPublic) {
       res.setHeader('Access-Control-Allow-Origin', cors)
-      res.setHeader('Access-Control-Allow-Methods', 'POST, GET, PATCH, OPTIONS')
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Overbug-Token, X-Overbug-Admin-Token')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Overbug-Token')
     }
 
     if (method === 'OPTIONS') { res.writeHead(204); res.end(); return }
@@ -360,6 +384,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
       if (!adminAuthorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
         'X-Frame-Options': 'DENY',
         'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
       })
@@ -370,8 +395,9 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
     // submit report
     if (method === 'POST' && path === '/api/reports') {
       if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
-      if (overLimit(clientIp(req))) {
-        res.setHeader('Retry-After', '60')
+      const retryAfter = overLimit(clientIp(req))
+      if (retryAfter) {
+        res.setHeader('Retry-After', String(retryAfter))
         json(res, 429, { error: 'too many requests' })
         return
       }
@@ -440,6 +466,12 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
         return
       }
       if (method === 'POST' && isReply) {
+        const retryAfter = overLimit(clientIp(req))
+        if (retryAfter) {
+          res.setHeader('Retry-After', String(retryAfter))
+          json(res, 429, { error: 'too many requests' })
+          return
+        }
         let body: Record<string, unknown> = {}
         try { body = JSON.parse(await readBody(req)) } catch { json(res, 400, { error: 'invalid JSON' }); return }
         const text = typeof body.body === 'string' ? body.body.trim() : ''
@@ -468,7 +500,11 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
       }
     }
 
-    // my feedback (threads + unread)
+    // my feedback (threads + unread). NOTE: this is best-effort privacy, not
+    // auth. userId is self-asserted by the client and the shared OVERBUG_TOKEN
+    // (when set) is site-wide anti-abuse only, so any holder of the token can
+    // read any userId's threads. Hosts that need per-user privacy must issue
+    // per-user tokens/auth themselves; see SECURITY.md.
     if (method === 'GET' && path === '/api/mine') {
       if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
       const userId = url.searchParams.get('userId')
