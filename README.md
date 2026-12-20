@@ -292,6 +292,45 @@ Read `SECURITY.md` for the full trust model. Key points:
 - `page.url` and `referrer` are **token-redacted** before capture.
 - Every commit passes typecheck + tests + build + `pnpm audit` (0 vulns).
 
+### Security by design
+
+- **Fail-closed admin auth.** The admin console and read/triage endpoints require
+  `OVERBUG_ADMIN_TOKEN`; when it is unset they return 401 instead of opening up.
+  The token is accepted only via `Authorization: Bearer` / `x-overbug-admin-token`
+  (never a query string) and compared in constant time.
+- **No SQL, no LLM surface.** The server is a zero-dependency Node receiver over
+  a JSON-lines store, so there is no SQL/NoSQL injection or prompt-injection
+  surface to exploit.
+- **Escaping at the boundary.** Every report field (message, title, element
+  fingerprint, screenshot, reply) is HTML-escaped before it reaches the admin
+  DOM; the widget never sinks untrusted text into `innerHTML`.
+- **CSPRNG identifiers.** Report and annotation IDs come from
+  `crypto.randomUUID` / `crypto.getRandomValues`, never `Math.random` or a counter.
+- **Rate limiting by default** (30 submits/min/IP, keyed on the socket address,
+  not the spoofable `X-Forwarded-For`).
+- **Scoped CORS.** Wildcard CORS is limited to the public submit/threads/widget
+  endpoints; admin read/triage endpoints emit no `Access-Control-Allow-Origin`.
+- **Security headers** on every response: `X-Content-Type-Options`,
+  `Referrer-Policy`, `X-Frame-Options`, CSP, HSTS, `Permissions-Policy`, and
+  `Cache-Control: no-store`.
+
+### Security checks performed
+
+Every release is preceded by a **security loop**: a fan-out of security agents
+auditing the codebase against OWASP ASVS v4 L2, the API Security Top 10, and the
+Web Top 10, with a builder closing every finding and the agents re-running until
+all pass. The automated gate (`pnpm audit` + typecheck + test + build) runs on
+every commit and in `release.sh`.
+
+Surfaces audited and passing: XSS, prototype pollution, CSRF, CORS, security
+headers, sensitive-data exposure, business logic, BOLA/BFLA, mass assignment,
+rate limiting, and cryptography.
+
+Known, documented limitation: Overbug has **no user store** (identity is
+host-passthrough), so `/api/mine` scopes by a self-asserted `userId` under a
+site-wide anti-abuse token. Hosts that need per-user privacy must supply their
+own per-user auth. See `SECURITY.md`.
+
 ## Maintenance
 
 CI (typecheck + test + build + audit) is the merge gate, not a human reviewer.
