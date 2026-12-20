@@ -764,7 +764,7 @@ var Overbug = (() => {
   }
 
   // src/version.ts
-  var VERSION = "0.5.1";
+  var VERSION = "0.5.2";
 
   // src/report.ts
   async function assembleReport(input) {
