@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { StoredReport, Store, Reply, ReportStatus } from './types'
 import { VERSION } from './version'
 
@@ -37,8 +37,9 @@ function escapeHtml(s: string): string {
 }
 
 function clientIp(req: import('node:http').IncomingMessage): string {
-  const fwd = req.headers['x-forwarded-for']
-  if (typeof fwd === 'string') return fwd.split(',')[0]!.trim()
+  // Trust only the socket peer address for rate limiting. X-Forwarded-For is
+  // client-supplied and trivially spoofed, so trusting it would let an
+  // attacker rotate the header to bypass per-IP limits.
   return req.socket?.remoteAddress ?? 'unknown'
 }
 
@@ -132,7 +133,8 @@ textarea{width:100%;min-height:60px;margin-top:8px}
 <div id="detail"><div class="dhead"><h2>Report</h2><button class="close" onclick="closeDetail()">Close</button></div><div class="dbody" id="dbody"></div></div>
 <script>
 const $=s=>document.querySelector(s)
-const token=new URLSearchParams(location.search).get('token')
+const token=sessionStorage.getItem('overbug-admin-token')||prompt('Admin token')
+if(token)sessionStorage.setItem('overbug-admin-token',token)
 const api=(u,o={})=>fetch(u,{...o,headers:{...(o.headers||{}),...(token?{'x-overbug-admin-token':token}:{})}})
 const SERVER_VERSION='${VERSION}'
 let current=null
@@ -196,7 +198,7 @@ async function load(id){
   $('#dbody').innerHTML='<div class="meta"><span>#'+esc(current.id)+'</span><span>'+esc(current.status)+'</span><span>'+esc(s.severity)+'</span><span>'+esc(s.type)+'</span><span>'+new Date(current.receivedAt).toLocaleString()+'</span></div>'+
     '<h2 style="font-size:16px;margin-bottom:8px">'+esc(s.title||s.message||'(no message)')+'</h2>'+
     (s.message?'<div class="msg"></div>':'')+
-    (s.screenshot?'<img class="shot" src="'+s.screenshot+'">':'')+
+    (typeof s.screenshot==='string'&&s.screenshot.startsWith('data:image/')?'<img class="shot" src="'+esc(s.screenshot)+'">':'')+
     (el?'<div class="section">Selected element</div><div class="env">'+esc(el.tag)+(el.id?'#'+esc(el.id):'')+' · '+esc(el.selector||'')+'</div>':'')+
     '<div class="section">Environment</div><div class="env">'+(page?'Page: '+esc(page)+'<br>':'')+(s.meta&&s.meta.email?'Reporter: '+esc(s.meta.email)+'<br>':'')+'</div>'+
     '<div class="section">Replies</div><div id="replies"></div>'+
@@ -270,16 +272,45 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
       .finally(() => clearTimeout(timer))
   }
 
-  const authorized = (req: import('node:http').IncomingMessage): boolean =>
-    !token || req.headers['authorization'] === `Bearer ${token}` || req.headers['x-overbug-token'] === token
+  /** Constant-time comparison of a provided token against the configured
+   *  secret. Uses equal-length buffers so `timingSafeEqual` applies, which
+   *  otherwise throws on length mismatch. */
+  const tokenMatches = (provided: string, secret: string): boolean => {
+    const a = Buffer.from(provided)
+    const b = Buffer.from(secret)
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
 
-  const adminAuthorized = (req: import('node:http').IncomingMessage, url: URL): boolean =>
-    !adminToken || req.headers['authorization'] === `Bearer ${adminToken}` || req.headers['x-overbug-admin-token'] === adminToken || url.searchParams.get('token') === adminToken
+  const headerStr = (req: import('node:http').IncomingMessage, name: string): string => {
+    const v = req.headers[name]
+    return typeof v === 'string' ? v : ''
+  }
+
+  const bearer = (req: import('node:http').IncomingMessage): string => {
+    const auth = headerStr(req, 'authorization')
+    return auth.startsWith('Bearer ') ? auth.slice('Bearer '.length) : ''
+  }
+
+  // Shared token is anti-abuse only: when unset, POSTs stay open. When set, the
+  // comparison is constant-time to avoid a timing side channel on the secret.
+  const authorized = (req: import('node:http').IncomingMessage): boolean => {
+    if (!token) return true
+    return tokenMatches(bearer(req), token) || tokenMatches(headerStr(req, 'x-overbug-token'), token)
+  }
+
+  // Admin auth fails CLOSED: admin read/triage/reply routes require
+  // OVERBUG_ADMIN_TOKEN. Header-only (Bearer / x-overbug-admin-token), never a
+  // query-param token, and compared in constant time.
+  const adminAuthorized = (req: import('node:http').IncomingMessage): boolean => {
+    if (!adminToken) return false
+    return tokenMatches(bearer(req), adminToken) || tokenMatches(headerStr(req, 'x-overbug-admin-token'), adminToken)
+  }
 
   const overLimit = (ip: string): boolean => {
     if (!limit) return false
     const now = Date.now()
     const arr = (hits.get(ip) ?? []).filter((t) => now - t < 60_000)
+    if (arr.length === 0) hits.delete(ip)
     arr.push(now)
     hits.set(ip, arr)
     return arr.length > limit
@@ -291,15 +322,30 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
   }
 
   return async (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => {
-    res.setHeader('Access-Control-Allow-Origin', cors)
-    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, PATCH, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Overbug-Token, X-Overbug-Admin-Token')
-
-    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
 
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname
     const method = req.method ?? 'GET'
+
+    // Wildcard CORS only on the public submit/threads/widget endpoints. Admin
+    // read/triage endpoints never send Access-Control-Allow-Origin, so a
+    // hostile cross-origin page cannot read admin data or drive triage.
+    const corsPublic =
+      method === 'OPTIONS'
+        ? path === '/api/reports' || path === '/api/mine' || path === '/widget.js'
+        : (method === 'POST' && path === '/api/reports') ||
+          (method === 'GET' && path === '/api/mine') ||
+          (method === 'GET' && path === '/widget.js')
+
+    if (corsPublic) {
+      res.setHeader('Access-Control-Allow-Origin', cors)
+      res.setHeader('Access-Control-Allow-Methods', 'POST, GET, PATCH, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Overbug-Token, X-Overbug-Admin-Token')
+    }
+
+    if (method === 'OPTIONS') { res.writeHead(204); res.end(); return }
 
     // widget bundle
     if (method === 'GET' && path === '/widget.js') {
@@ -311,8 +357,12 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
 
     // admin console
     if (method === 'GET' && (path === '/admin' || path === '/')) {
-      if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      if (!adminAuthorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+      })
       res.end(adminHtml())
       return
     }
@@ -320,7 +370,11 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
     // submit report
     if (method === 'POST' && path === '/api/reports') {
       if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
-      if (overLimit(clientIp(req))) { json(res, 429, { error: 'too many requests' }); return }
+      if (overLimit(clientIp(req))) {
+        res.setHeader('Retry-After', '60')
+        json(res, 429, { error: 'too many requests' })
+        return
+      }
       let body: string
       try { body = await readBody(req) } catch { json(res, 413, { error: 'payload too large' }); return }
       let parsed: unknown
@@ -345,7 +399,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
 
     // list reports
     if (method === 'GET' && path === '/api/reports') {
-      if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
+      if (!adminAuthorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
       json(res, 200, { reports: await store.list() })
       return
     }
@@ -356,7 +410,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
       const id = detailMatch[1]!
       const isReply = path.endsWith('/replies')
       if (method === 'GET' && !isReply) {
-        if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
+        if (!adminAuthorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
         const report = await store.get(id)
         if (!report) { json(res, 404, { error: 'not found' }); return }
         const signature = reportSignature(report)
@@ -368,7 +422,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
         return
       }
       if (method === 'PATCH' && !isReply) {
-        if (!adminAuthorized(req, url)) { json(res, 401, { error: 'unauthorized' }); return }
+        if (!adminAuthorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
         let body: Record<string, unknown> = {}
         try { body = JSON.parse(await readBody(req)) } catch { json(res, 400, { error: 'invalid JSON' }); return }
         const report = await store.get(id)
@@ -378,7 +432,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
           patch.status = body.status as ReportStatus
           const now = new Date().toISOString()
           if (patch.status === 'open') { patch.reviewedBy = null; patch.reviewedAt = null; patch.resolvedAt = null }
-          else { patch.reviewedBy = body.reviewedBy as string ?? 'admin'; patch.reviewedAt = now; patch.resolvedAt = patch.status === 'resolved' ? now : null }
+          else { patch.reviewedBy = 'admin'; patch.reviewedAt = now; patch.resolvedAt = patch.status === 'resolved' ? now : null }
         }
         if (typeof body.comment === 'string') patch.comment = body.comment.slice(0, 4000) || null
         await store.update(id, patch)
@@ -393,13 +447,16 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
         const report = await store.get(id)
         if (!report) { json(res, 404, { error: 'not found' }); return }
         let authorName: string
-        if (adminAuthorized(req, url)) {
+        if (adminAuthorized(req)) {
+          // Admin replies are always attributed to Support; requires admin auth.
           authorName = 'Support'
         } else {
           const meta = (report.payload as Record<string, unknown>)?.meta
           const reportUserId = (typeof meta === 'object' && meta ? meta as Record<string, unknown> : {})?.userId
           if (typeof body.userId === 'string' && reportUserId === body.userId) {
-            authorName = typeof body.authorName === 'string' && body.authorName.trim() ? body.authorName.trim().slice(0, 200) : 'Reporter'
+            // Reporter identity is derived server-side; a client-supplied
+            // authorName is never trusted.
+            authorName = 'Reporter'
           } else {
             json(res, 401, { error: 'unauthorized' }); return
           }

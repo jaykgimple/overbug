@@ -32,6 +32,6 @@ server.listen(port, () => {
       `  Data directory  ${file}\n\n` +
       `  Add this to your application:\n\n` +
       `    <script defer src="http://localhost:${port}/widget.js"></script>\n\n` +
-      (adminToken ? '  [admin auth enabled]\n' : '  [admin open - set OVERBUG_ADMIN_TOKEN to protect the console]\n'),
+      (adminToken ? '  [admin auth enabled]\n' : '  [admin console locked - set OVERBUG_ADMIN_TOKEN to enable admin routes]\n'),
   )
 })

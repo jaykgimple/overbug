@@ -126,7 +126,7 @@ Configuration via environment variables:
 | Variable | Meaning |
 | :--- | :--- |
 | `OVERBUG_TOKEN` | Require a shared secret on `POST /api/reports`. Send it as `Authorization: Bearer <token>` or the `x-overbug-token` header. |
-| `OVERBUG_ADMIN_TOKEN` | Protect the admin console and the read/triage/reply endpoints. Send `Authorization: Bearer <token>`, `x-overbug-admin-token`, or `?token=` on the URL. |
+| `OVERBUG_ADMIN_TOKEN` | Required to use the admin console and the read/triage/reply endpoints. Send `Authorization: Bearer <token>` or the `x-overbug-admin-token` header. When unset, admin routes are unavailable. |
 | `OVERBUG_RATE_LIMIT` | Max `POST`s per minute per IP (0 / unset = unlimited). |
 | `OVERBUG_CORS` | Allowed origin for CORS (default `*`). |
 | `OVERBUG_DATA` | Output file (overrides the second CLI arg). |

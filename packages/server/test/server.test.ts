@@ -12,6 +12,9 @@ let base: string
 let dir: string
 let store: JsonStore
 
+const ADMIN_TOKEN = 'admin-secret'
+const ADMIN_HEADERS = { 'x-overbug-admin-token': ADMIN_TOKEN }
+
 const report = (overrides: Record<string, unknown> = {}) => ({
   version: '0.2.0',
   meta: { userId: 'u1', email: 'a@b.c' },
@@ -29,7 +32,7 @@ const report = (overrides: Record<string, unknown> = {}) => ({
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'overbug-'))
   store = new JsonStore(join(dir, 'reports.jsonl'))
-  server = nodeCreateServer(createReportHandler(store))
+  server = nodeCreateServer(createReportHandler(store, { adminToken: ADMIN_TOKEN }))
   server.listen(0)
   await once(server, 'listening')
   base = `http://localhost:${(server.address() as { port: number }).port}`
@@ -70,33 +73,38 @@ describe('Overbug server', () => {
     expect(res.status).toBe(204)
   })
 
-  it('lists reports as JSON', async () => {
+  it('rejects unauthenticated admin list (401, fail-closed)', async () => {
     const res = await fetch(`${base}/api/reports`)
+    expect(res.status).toBe(401)
+  })
+
+  it('lists reports as JSON (admin)', async () => {
+    const res = await fetch(`${base}/api/reports`, { headers: ADMIN_HEADERS })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { reports: unknown[] }
     expect(body.reports.length).toBeGreaterThan(0)
   })
 
   it('triages a report (PATCH status + comment)', async () => {
-    const list = (await (await fetch(`${base}/api/reports`)).json()) as { reports: { id: string }[] }
+    const list = (await (await fetch(`${base}/api/reports`, { headers: ADMIN_HEADERS })).json()) as { reports: { id: string }[] }
     const id = list.reports[0]!.id
     const res = await fetch(`${base}/api/reports/${id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...ADMIN_HEADERS },
       body: JSON.stringify({ status: 'resolved', comment: 'fixed in v2' }),
     })
     expect(res.status).toBe(200)
-    const body = (await res.json()) as { report: { status: string; comment: string } }
+    const body = (await res.json()) as { report: { status: string; comment: string; reviewedBy: string } }
     expect(body.report.status).toBe('resolved')
     expect(body.report.comment).toBe('fixed in v2')
   })
 
-  it('adds a reply to a report', async () => {
-    const list = (await (await fetch(`${base}/api/reports`)).json()) as { reports: { id: string }[] }
+  it('adds a reply to a report (admin)', async () => {
+    const list = (await (await fetch(`${base}/api/reports`, { headers: ADMIN_HEADERS })).json()) as { reports: { id: string }[] }
     const id = list.reports[0]!.id
     const res = await fetch(`${base}/api/reports/${id}/replies`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...ADMIN_HEADERS },
       body: JSON.stringify({ body: 'thanks for the report' }),
     })
     expect(res.status).toBe(201)
@@ -117,10 +125,16 @@ describe('Overbug server', () => {
     expect(after.unread).toBe(0)
   })
 
-  it('serves the admin console (client-rendered shell, no report data in server HTML)', async () => {
+  it('rejects the admin console without a token (401)', async () => {
+    expect((await fetch(`${base}/admin`)).status).toBe(401)
+  })
+
+  it('serves the admin console to an authorized client (shell, no report data in server HTML)', async () => {
     await fetch(`${base}/api/reports`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report({ title: '<script>alert(1)</script>', clientId: 'xss1' })) })
-    const res = await fetch(`${base}/admin`)
+    const res = await fetch(`${base}/admin`, { headers: ADMIN_HEADERS })
     expect(res.status).toBe(200)
+    expect(res.headers.get('x-frame-options')).toBe('DENY')
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
     const html = await res.text()
     expect(html).toContain('Overbug')
     expect(html).toContain('id="board"')
@@ -311,11 +325,11 @@ describe('reporter reply', () => {
     expect(d.reply.authorName).toBe('Reporter')
   })
 
-  it('honors a reporter-supplied authorName', async () => {
+  it('ignores a reporter-supplied authorName (server derives it)', async () => {
     const res = await reply({ body: 'still me', userId: 'u1', authorName: 'Alice' })
     expect(res.status).toBe(201)
     const d = (await res.json()) as { reply: { authorName: string } }
-    expect(d.reply.authorName).toBe('Alice')
+    expect(d.reply.authorName).toBe('Reporter')
   })
 
   it('rejects a non-matching userId (401)', async () => {
@@ -338,7 +352,7 @@ describe('duplicate/regression grouping', () => {
   let r1: string
 
   beforeAll(async () => {
-    srv = nodeCreateServer(createReportHandler(new JsonStore(join(dir, 'group.jsonl'))))
+    srv = nodeCreateServer(createReportHandler(new JsonStore(join(dir, 'group.jsonl')), { adminToken: ADMIN_TOKEN }))
     srv.listen(0)
     await once(srv, 'listening')
     base = `http://localhost:${(srv.address() as { port: number }).port}`
@@ -351,7 +365,7 @@ describe('duplicate/regression grouping', () => {
   afterAll(() => srv.close())
 
   it('returns a related list of same-signature reports (oldest first)', async () => {
-    const res = await fetch(`${base}/api/reports/${r1}`)
+    const res = await fetch(`${base}/api/reports/${r1}`, { headers: ADMIN_HEADERS })
     expect(res.status).toBe(200)
     const d = (await res.json()) as { related: { id: string; receivedAt: string; status: string }[]; relatedCount: number }
     expect(d.relatedCount).toBe(1)

@@ -38,6 +38,24 @@ function validPoint(p: unknown): p is Point {
   )
 }
 
+/** Generate a unique stroke id from the Web Crypto CSPRNG. Prefers
+ *  `crypto.randomUUID`; otherwise derives a hex string from
+ *  `crypto.getRandomValues`. Never uses `Math.random`, which is predictable and
+ *  collision-prone. */
+function randomStrokeId(): string {
+  if (typeof crypto !== 'undefined') {
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+    if (typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16)
+      crypto.getRandomValues(bytes)
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+    }
+  }
+  // No Web Crypto available; a time-based suffix keeps ids unique without a
+  // weak PRNG.
+  return `stroke-${Date.now().toString(36)}-${counter.toString(36)}`
+}
+
 /** Parse a serialized stroke list; strictly validates types and silently drops
  *  malformed entries (unknown tool, non-finite points, wrong shapes). Bounds the
  *  point count so crafted input can't drive a rendering DoS on replay. */
@@ -50,12 +68,7 @@ export function deserializeStrokes(json: string): Stroke[] {
       const s = raw as Partial<Stroke> | null
       if (!s || !TOOLS.includes(s.tool as Tool) || !Array.isArray(s.points)) continue
       const points = (s.points as unknown[]).filter(validPoint).slice(0, MAX_POINTS)
-      const id =
-        typeof s.id === 'string' && s.id
-          ? s.id
-          : typeof crypto !== 'undefined' && crypto.randomUUID
-            ? crypto.randomUUID()
-            : String(Math.random())
+      const id = typeof s.id === 'string' && s.id ? s.id : randomStrokeId()
       out.push({
         id,
         tool: s.tool as Tool,

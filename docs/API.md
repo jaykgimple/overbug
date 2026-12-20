@@ -125,8 +125,9 @@ triage reports. The widget calls `POST /api/reports`; an agent calls the rest.
 - `token` (`OVERBUG_TOKEN`): required on `POST /api/reports` when set. Send
   `Authorization: Bearer <token>` or `x-overbug-token: <token>`.
 - `adminToken` (`OVERBUG_ADMIN_TOKEN`): required on the read/triage/reply endpoints
-  and the `/admin` console when set. Send `Authorization: Bearer <token>`,
-  `x-overbug-admin-token: <token>`, or `?token=<token>` on the URL.
+  and the `/admin` console. Send `Authorization: Bearer <token>` or
+  `x-overbug-admin-token: <token>`. Header-only; the URL `?token=` is not
+  accepted. When unset, admin routes fail closed (401).
 
 | Method | Path | Body | Response | Auth |
 | :--- | :--- | :--- | :--- | :--- |
