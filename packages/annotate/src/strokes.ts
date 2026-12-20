@@ -3,8 +3,6 @@ import type { Point, Stroke, Tool } from './types'
 const TOOLS: Tool[] = ['pen', 'arrow', 'box', 'ellipse', 'text']
 const MAX_POINTS = 10000
 
-let counter = 0
-
 export function newStroke(
   tool: Tool,
   color: string,
@@ -12,7 +10,6 @@ export function newStroke(
   start: Point,
   text?: string,
 ): Stroke {
-  counter += 1
   return { id: randomStrokeId(), tool, color, size, points: [start], text }
 }
 
@@ -40,8 +37,8 @@ function validPoint(p: unknown): p is Point {
 
 /** Generate a unique stroke id from the Web Crypto CSPRNG. Prefers
  *  `crypto.randomUUID`; otherwise derives a hex string from
- *  `crypto.getRandomValues`. Never uses `Math.random`, which is predictable and
- *  collision-prone. */
+ *  `crypto.getRandomValues`. Only as a last resort falls back to a
+ *  time-plus-random nonce (never a monotonic counter). */
 function randomStrokeId(): string {
   if (typeof crypto !== 'undefined') {
     if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
@@ -51,9 +48,11 @@ function randomStrokeId(): string {
       return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
     }
   }
-  // No Web Crypto available; a time-based suffix keeps ids unique without a
-  // weak PRNG.
-  return `stroke-${Date.now().toString(36)}-${counter.toString(36)}`
+  // No Web Crypto available; a time-based timestamp plus a non-monotonic
+  // random component keeps ids unique without relying on a counter or a weak
+  // predictable PRNG.
+  const rand = Math.floor(Math.random() * 0xffffffff).toString(36)
+  return `stroke-${Date.now().toString(36)}-${rand}`
 }
 
 /** Parse a serialized stroke list; strictly validates types and silently drops

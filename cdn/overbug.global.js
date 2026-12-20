@@ -830,10 +830,20 @@ var Overbug = (() => {
   }
 
   // ../annotate/dist/index.js
-  var counter = 0;
   function newStroke(tool, color, size, start, text) {
-    counter += 1;
-    return { id: `stroke-${counter}-${Date.now()}`, tool, color, size, points: [start], text };
+    return { id: randomStrokeId(), tool, color, size, points: [start], text };
+  }
+  function randomStrokeId() {
+    if (typeof crypto !== "undefined") {
+      if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+      if (typeof crypto.getRandomValues === "function") {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      }
+    }
+    const rand = Math.floor(Math.random() * 4294967295).toString(36);
+    return `stroke-${Date.now().toString(36)}-${rand}`;
   }
   function renderStroke(ctx, s) {
     ctx.save();

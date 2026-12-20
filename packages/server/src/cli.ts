@@ -8,7 +8,8 @@ const file = process.env.OVERBUG_DATA ?? process.argv[3] ?? './overbug-reports.j
 const cors = process.env.OVERBUG_CORS ?? '*'
 const token = process.env.OVERBUG_TOKEN || undefined
 const adminToken = process.env.OVERBUG_ADMIN_TOKEN || undefined
-const rateLimitPerMinute = process.env.OVERBUG_RATE_LIMIT ? Number(process.env.OVERBUG_RATE_LIMIT) : undefined
+const rateLimitRaw = process.env.OVERBUG_RATE_LIMIT ? Number(process.env.OVERBUG_RATE_LIMIT) : NaN
+const rateLimitPerMinute = Number.isFinite(rateLimitRaw) ? rateLimitRaw : undefined
 const widgetPath = process.env.OVERBUG_WIDGET || undefined
 const webhookUrl = process.env.OVERBUG_WEBHOOK_URL || undefined
 

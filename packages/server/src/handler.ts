@@ -466,6 +466,7 @@ export function createReportHandler(store: Store, opts: HandlerOptions = {}) {
         return
       }
       if (method === 'POST' && isReply) {
+        if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
         const retryAfter = overLimit(clientIp(req))
         if (retryAfter) {
           res.setHeader('Retry-After', String(retryAfter))
