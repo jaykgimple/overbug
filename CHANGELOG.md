@@ -3,6 +3,36 @@
 All notable changes to Overbug, hand-maintained (SemVer). Overbug is not published
 to any registry; distribution is the IIFE bundle via jsDelivr/self-host.
 
+## 0.5.2 (2026-12-20) - security hardening
+
+A security-loop pass closed CRITICAL/HIGH findings across the server and widget.
+
+- **Fail-closed admin auth.** The admin console and read/triage endpoints now
+  require `OVERBUG_ADMIN_TOKEN`; when it is unset they return 401 instead of
+  opening up (previously the admin surface was public by default). The token is
+  accepted only via `Authorization: Bearer` / `x-overbug-admin-token` (never a
+  query string) and compared in constant time.
+- **Stored XSS fixed.** The report screenshot field is now HTML-escaped and
+  restricted to raster data URLs (`data:image/png|jpeg|webp|gif`) before render.
+- **Security headers.** Server responses now carry `X-Content-Type-Options`,
+  `Referrer-Policy`, `X-Frame-Options`, a Content-Security-Policy, HSTS,
+  `Permissions-Policy`, and `Cache-Control: no-store`.
+- **Rate limiting by default.** 30 submits/min/IP, keyed on the socket address
+  (not the spoofable `X-Forwarded-For`), with a computed `Retry-After` and
+  periodic pruning; the reply route is now rate-limited too.
+- **Scoped CORS.** Wildcard CORS is limited to the public submit/threads/widget
+  endpoints; admin read/triage endpoints emit no `Access-Control-Allow-Origin`.
+- **CSPRNG identifiers.** Annotation stroke IDs now use `crypto.randomUUID` /
+  `crypto.getRandomValues` instead of a counter + timestamp.
+- **Replies gated, author derived server-side.** Reporter replies are gated by
+  the shared token; the `Support` author name is set only for admin callers.
+
+### Breaking changes
+
+- Admin routes no longer work without `OVERBUG_ADMIN_TOKEN`. A deployment that
+  previously omitted the token must now set it, or the admin console and
+  read/triage endpoints return 401.
+
 ## 0.5.1 (2026-12-18) - fix text annotation
 
 - **Fixed:** the annotation text tool did not accept input. The inline text
